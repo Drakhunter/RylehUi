@@ -223,7 +223,7 @@ function Theme:ClearCustomColors()
 end
 
 function ns.GetClassColor(classToken)
-    if classToken and not ns.IsSecret(classToken) then
+    if classToken ~= nil and not ns.IsSecret(classToken) then
         local c = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[classToken]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classToken])
         if c then
             return c.r, c.g, c.b

@@ -15,6 +15,7 @@ local frames = {}
 local vignetteFrame = nil
 local watcherFrame = nil
 local blizzardHidden = false
+local portraitTimers = {}
 
 local POWER_FALLBACK = {
     [0] = { 0.22, 0.65, 0.95 }, -- Mana
@@ -103,6 +104,48 @@ local function UpdateComboPips(f)
     end
 end
 
+local function RefreshPortrait(f, unit)
+    if not f or not f.portrait then return end
+    local cfg = ns.db and ns.db.unitFrames
+    if not (cfg and cfg.showPortraits and ns:IsModuleEnabled("UnitFrames")) then return end
+    local u = unit or f.unit
+    if not u then return end
+    if u ~= "player" and UnitExists and not ns.SafeBool(UnitExists(u), true) then return end
+
+    local pm = f.portrait
+    pcall(function()
+        if pm.ClearModel then pm:ClearModel() end
+        if pm.SetUnit then pm:SetUnit(u) end
+        if pm.SetCamera then pm:SetCamera(0) end
+        if pm.SetPortraitZoom then pm:SetPortraitZoom(1) end
+        if pm.SetAlpha then pm:SetAlpha(1) end
+    end)
+end
+
+local function SchedulePortraitRefresh(unit)
+    if not (C_Timer and C_Timer.After) then return end
+    local key = unit or "__all__"
+    portraitTimers[key] = (portraitTimers[key] or 0) + 1
+    local token = portraitTimers[key]
+    C_Timer.After(0.2, function()
+        if portraitTimers[key] ~= token then return end
+        if not ns:IsModuleEnabled("UnitFrames") then return end
+        if unit then
+            local f = frames[unit]
+            if f and f.portrait and f:IsShown() then
+                RefreshPortrait(f, unit)
+            end
+        else
+            for _, sp in ipairs(UNIT_LIST) do
+                local f = frames[sp.unit]
+                if f and f.portrait and f:IsShown() then
+                    RefreshPortrait(f, sp.unit)
+                end
+            end
+        end
+    end)
+end
+
 function UF:UpdateUnit(unit)
     local f = frames[unit]
     if not f then return end
@@ -179,22 +222,24 @@ function UF:UpdateUnit(unit)
     -- 3D Portrait
     if f.portraitHolder then
         if cfg.showPortraits and f.portrait then
+            local wasHidden = not f.portraitHolder:IsShown()
             f.portraitHolder:Show()
-            if f.portrait.SetUnit then
-                pcall(function()
-                    f.portrait:SetUnit(unit)
-                    if f.portrait.SetPortraitZoom then f.portrait:SetPortraitZoom(1) end
-                end)
+            if wasHidden or not f._portraitLoaded then
+                RefreshPortrait(f, unit)
+                f._portraitLoaded = true
             end
         else
             f.portraitHolder:Hide()
+            f._portraitLoaded = false
         end
     end
 
     -- Combat / Resting / Threat / Raid Target / Pet Happiness
     if f.combatEye then
+        local onlyPT = (cfg.combatEyeOnlyPlayerTarget ~= false)
+        local allowedUnit = (not onlyPT) or (unit == "player" or unit == "target")
         local inCombat = (unit == "player" and InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat(unit), false))
-        if cfg.showCombatEye and inCombat then
+        if cfg.showCombatEye and allowedUnit and inCombat then
             local dr, dg, db = ns.Theme:GetColor("danger")
             f.combatEye:SetVertexColor(dr, dg, db, 1)
             f.combatEye:Show()
@@ -263,7 +308,7 @@ function UF:UpdateUnit(unit)
     end
 end
 
-local function UpdateSanityVignette()
+local function UpdateSanityVignette(forceInCombat)
     if not vignetteFrame then return end
     local cfg = ns.db and ns.db.unitFrames
     if not (cfg and cfg.sanityVignette and ns:IsModuleEnabled("UnitFrames")) then
@@ -271,12 +316,17 @@ local function UpdateSanityVignette()
         return
     end
     vignetteFrame:Show()
-    local inCombat = InCombatLockdown and InCombatLockdown()
+    local inCombat
+    if forceInCombat ~= nil then
+        inCombat = forceInCombat and true or false
+    else
+        inCombat = ((InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player"), false))) and true or false
+    end
     local baseAlpha = cfg.sanityVignetteAlpha or 0.45
     local lowHp = false
     local cur = UnitHealth and UnitHealth("player")
     local maxv = UnitHealthMax and UnitHealthMax("player")
-    if cur and maxv and not ns.IsSecret(cur) and not ns.IsSecret(maxv) and maxv > 0 then
+    if cur ~= nil and maxv ~= nil and not ns.IsSecret(cur) and not ns.IsSecret(maxv) and maxv > 0 then
         if (cur / maxv) < 0.35 then lowHp = true end
     end
     if lowHp then
@@ -291,12 +341,17 @@ local function UpdateSanityVignette()
     end
 end
 
-function UF:UpdateFade()
+function UF:UpdateFade(forceInCombat)
     local cfg = ns.db and ns.db.unitFrames
     if not cfg then return end
     local mode = cfg.fadeMode or "always"
     local fadeA = cfg.fadeAlpha or 0.35
-    local inCombat = InCombatLockdown and InCombatLockdown()
+    local inCombat
+    if forceInCombat ~= nil then
+        inCombat = forceInCombat and true or false
+    else
+        inCombat = ((InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player"), false))) and true or false
+    end
     local hasTarget = UnitExists and ns.SafeBool(UnitExists("target"), false)
 
     for _, f in pairs(frames) do
@@ -339,6 +394,18 @@ local function BuildUnitFrame(spec)
         local pm = CreateFrame("PlayerModel", nil, ph)
         pm:SetPoint("TOPLEFT", 2, -2)
         pm:SetPoint("BOTTOMRIGHT", -2, 2)
+        pm:SetScript("OnShow", function()
+            RefreshPortrait(f, f.unit)
+        end)
+        pcall(pm.HookScript, pm, "OnModelLoaded", function(self)
+            pcall(self.SetCamera, self, 0)
+            if self.SetPortraitZoom then
+                pcall(self.SetPortraitZoom, self, 1)
+            end
+            if self.SetAlpha then
+                pcall(self.SetAlpha, self, 1)
+            end
+        end)
         f.portraitHolder = ph
         f.portrait = pm
     end
@@ -383,8 +450,8 @@ local function BuildUnitFrame(spec)
 
     local eye = f:CreateTexture(nil, "OVERLAY", nil, 7)
     eye:SetTexture(ns.MediaPath("EldritchEye.tga"))
-    eye:SetSize(18, 18)
-    eye:SetPoint("TOP", f, "TOP", 0, 8)
+    eye:SetSize(12, 12)
+    eye:SetPoint("TOP", f, "TOP", 0, -1)
     eye:Hide()
     f.combatEye = eye
 
@@ -541,28 +608,59 @@ function UF:Init()
             if unit == "player" then UpdateSanityVignette() end
         elseif event == "PLAYER_TARGET_CHANGED" then
             UF:UpdateUnit("target")
+            RefreshPortrait(frames.target, "target")
             UF:UpdateUnit("targettarget")
             UF:UpdateUnit("player")
             UF:UpdateFade()
         elseif event == "PLAYER_FOCUS_CHANGED" then
             UF:UpdateUnit("focus")
+            RefreshPortrait(frames.focus, "focus")
+        elseif event == "UNIT_PORTRAIT_UPDATE" or event == "UNIT_MODEL_CHANGED"
+            or event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
+            local targetUnit = (unit == "vehicle") and "player" or unit
+            if targetUnit and frames[targetUnit] then
+                RefreshPortrait(frames[targetUnit], targetUnit)
+                SchedulePortraitRefresh(targetUnit)
+            elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
+                if frames.player then
+                    RefreshPortrait(frames.player, "player")
+                    SchedulePortraitRefresh("player")
+                end
+            end
+        elseif event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED"
+            or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+            if frames.player then
+                RefreshPortrait(frames.player, "player")
+                SchedulePortraitRefresh("player")
+            end
         elseif event == "UNIT_PET" or event == "UNIT_HAPPINESS" then
             UF:UpdateUnit("pet")
         elseif event == "UNIT_TARGET" then
             if unit == "target" then UF:UpdateUnit("targettarget") end
         elseif event == "RAID_TARGET_UPDATE" then
             for _, sp in ipairs(UNIT_LIST) do UF:UpdateUnit(sp.unit) end
-        elseif event == "PLAYER_UPDATE_RESTING" or event == "PLAYER_ENTERING_WORLD" then
+        elseif event == "PLAYER_UPDATE_RESTING" then
             for _, sp in ipairs(UNIT_LIST) do UF:UpdateUnit(sp.unit) end
+            UF:UpdateFade()
+            UpdateSanityVignette()
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            for _, sp in ipairs(UNIT_LIST) do
+                UF:UpdateUnit(sp.unit)
+                if frames[sp.unit] and frames[sp.unit].portrait then
+                    RefreshPortrait(frames[sp.unit], sp.unit)
+                end
+            end
+            SchedulePortraitRefresh(nil)
             UF:UpdateFade()
             UpdateSanityVignette()
         end
     end)
 
-    ns:On("COMBAT_STATE", function()
+    ns:On("COMBAT_STATE", function(inCombat)
         UF:UpdateUnit("player")
-        UF:UpdateFade()
-        UpdateSanityVignette()
+        UF:UpdateUnit("target")
+        UF:UpdateFade(inCombat)
+        UpdateSanityVignette(inCombat)
     end)
 end
 
@@ -571,6 +669,9 @@ function UF:Enable()
         local evs = {
             "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER",
             "UNIT_DISPLAYPOWER", "UNIT_NAME_UPDATE", "UNIT_THREAT_SITUATION_UPDATE",
+            "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED",
+            "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED",
+            "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "PLAYER_MOUNT_DISPLAY_CHANGED",
             "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_PET", "UNIT_HAPPINESS",
             "UNIT_TARGET", "RAID_TARGET_UPDATE", "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD",
         }
@@ -605,6 +706,9 @@ function UF:Apply()
             ns.RestyleFrame(f)
             self:LayoutFrame(f)
             self:UpdateUnit(spec.unit)
+            if f.portrait then
+                RefreshPortrait(f, spec.unit)
+            end
         end
     end
     SetBlizzardFramesHidden(cfg.hideBlizzardFrames and true or false)

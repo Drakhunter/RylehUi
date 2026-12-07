@@ -8,8 +8,15 @@ local bar = nil
 local restedBar = nil
 local txtFS = nil
 local lastXP = nil
+local eventsRegistered = false
 
-local function RefreshXP()
+local function NotifyActionBars()
+    if ns.ActionBars and ns.ActionBars.ApplyLayout then
+        ns.ActionBars:ApplyLayout()
+    end
+end
+
+local function UpdateXPDisplay()
     if not container or not ns:IsModuleEnabled("XPBar") then return end
     local cfg = ns.db and ns.db.xpBar
     if not (cfg and cfg.enabled) then
@@ -77,6 +84,16 @@ local function RefreshXP()
     container:Hide()
 end
 
+local function RefreshXP()
+    if not container or not ns:IsModuleEnabled("XPBar") then return end
+    local wasShown = container:IsShown() and true or false
+    UpdateXPDisplay()
+    local nowShown = container:IsShown() and true or false
+    if wasShown ~= nowShown then
+        NotifyActionBars()
+    end
+end
+
 function XP:Init()
     container = CreateFrame("Frame", "RlyehUI_XPBar", UIParent, "BackdropTemplate")
     container:SetSize(460, 12)
@@ -129,6 +146,8 @@ function XP:Init()
 end
 
 function XP:Enable()
+    if eventsRegistered then return end
+    eventsRegistered = true
     ns:RegisterEvent("PLAYER_XP_UPDATE", RefreshXP)
     ns:RegisterEvent("UPDATE_EXHAUSTION", RefreshXP)
     ns:RegisterEvent("UPDATE_FACTION", RefreshXP)
@@ -141,6 +160,7 @@ end
 
 function XP:Disable()
     if container then container:Hide() end
+    NotifyActionBars()
 end
 
 function XP:Apply()
@@ -149,7 +169,8 @@ function XP:Apply()
     ns.RestyleFrame(container)
     container:SetSize(cfg.width or 460, cfg.height or 12)
     if cfg.showTextOnHover then txtFS:Hide() else txtFS:Show() end
-    RefreshXP()
+    UpdateXPDisplay()
+    NotifyActionBars()
 end
 
 ns:RegisterModule("XPBar", {

@@ -463,6 +463,9 @@ function ns:RefreshAll()
             ns.SafeCall(id, "Apply", entry.mod.Apply, entry.mod)
         end
     end
+    if ns.SuiteHost and ns.SuiteHost.SyncClaims then
+        ns.SafeCall("SuiteHost", "SyncClaims", ns.SuiteHost.SyncClaims, ns.SuiteHost)
+    end
     ns:Fire("CONFIG_REFRESH")
 end
 
@@ -504,6 +507,9 @@ ns:RegisterEvent("ADDON_LOADED", function(_, loaded)
     end
     if ns.InitModules then
         ns:InitModules()
+    end
+    if ns.SuiteHost and ns.SuiteHost.Init then
+        ns.SafeCall("SuiteHost", "Init", ns.SuiteHost.Init, ns.SuiteHost)
     end
 end)
 

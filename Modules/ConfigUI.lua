@@ -12,6 +12,7 @@ local searchQuery = ""
 local exportEditBox = nil
 local importEditBox = nil
 local newProfileEdit = nil
+local renderingTab = false
 
 local TABS = {
     { id = "home", label = "Home & Presets" },
@@ -26,6 +27,37 @@ local TABS = {
     { id = "profiles", label = "Profiles & Sharing" },
     { id = "help", label = "Diagnostics & Help" },
 }
+
+local TAB_ALIASES = {
+    general = "home",
+    suite = "home",
+    presets = "home",
+    overview = "home",
+    minimap = "actionBars",
+    actionbars = "actionBars",
+    xpbar = "castBars",
+    castbars = "castBars",
+    unitframes = "unitFrames",
+    databars = "dataBars",
+    tooltips = "dataBars",
+    qol = "qol",
+    chat = "chat",
+    profiles = "profiles",
+    modules = "modules",
+}
+
+local function ResolveTabId(tabId)
+    if type(tabId) ~= "string" or tabId == "" then
+        return nil
+    end
+    local mapped = TAB_ALIASES[tabId:lower()] or tabId
+    for _, t in ipairs(TABS) do
+        if t.id == mapped then
+            return t.id
+        end
+    end
+    return "home"
+end
 
 local function ClearBody()
     local kids = { contentBody:GetChildren() }
@@ -144,9 +176,82 @@ local function BuildHomeTab()
                 function() return g.lovecraftFlavor end, function(v) g.lovecraftFlavor = v end, dg.lovecraftFlavor),
             ns.UI.CreateCheckbox(sec, "Magnetic Frame Snapping", "Snap movers to grid & other frame edges",
                 function() return g.snapEnabled end, function(v) g.snapEnabled = v end, dg.snapEnabled),
+            ns.UI.CreateCheckbox(sec, "Skin ForeverSuite Sibling Windows", "Apply R'lyeh Mythos palette tinting to GoHam, ForeverFriends & ChronicleWeaver",
+                function() return g.suiteSkinning ~= false end,
+                function(v)
+                    g.suiteSkinning = v
+                    if ns.SuiteHost and ns.SuiteHost.RegisterHost then ns.SuiteHost:RegisterHost() end
+                    ns:RefreshAll()
+                end, dg.suiteSkinning),
             ns.UI.CreateSlider(sec, "Snap Grid Spacing (px)", "Grid density in Astral Unlock Mode", 16, 64, 16, "%d px",
                 function() return g.gridSize end, function(v) g.gridSize = v end, dg.gridSize),
         }, y)
+    end)
+
+    secs[#secs + 1] = AddSectionFlow("Forever Suite Ecosystem (Zero-Duplication Hub)", function(sec, y)
+        local suite = ns.Suite or _G.ForeverSuite
+        if not suite then
+            local emptyFS = sec:CreateFontString(nil, "OVERLAY")
+            ns.UI.SetFont(emptyFS, 11, "")
+            emptyFS:SetPoint("TOPLEFT", 12, y)
+            emptyFS:SetText("Standalone Mode (Core/SuiteBridge.lua unavailable).")
+            return y - 28
+        end
+
+        local cy = y
+        local addons = (type(suite.GetAddons) == "function" and suite:GetAddons()) or {}
+        if #addons > 0 then
+            local colX = 12
+            for _, rec in ipairs(addons) do
+                local btnLabel = rec.shortLabel or rec.name or rec.id
+                if colX + 134 > 580 then
+                    colX = 12
+                    cy = cy - 30
+                end
+                local targetId = rec.id
+                local slashTxt = (type(rec.slash) == "string" and rec.slash ~= "") and (" (" .. rec.slash .. ")") or ""
+                local lb = ns.UI.CreateButton(sec, btnLabel .. slashTxt, 132, 24, function()
+                    if suite.ToggleAddon then suite:ToggleAddon(targetId) end
+                end)
+                lb:SetPoint("TOPLEFT", colX, cy)
+                colX = colX + 140
+            end
+            cy = cy - 34
+        end
+
+        local claims = (type(suite.GetAllClaims) == "function" and suite:GetAllClaims()) or {}
+        local claimLines = {}
+        for _, c in ipairs(claims) do
+            local yielded = {}
+            if type(c.contenders) == "table" then
+                for _, cand in ipairs(c.contenders) do
+                    if cand.owner ~= c.owner then
+                        yielded[#yielded + 1] = tostring(cand.owner)
+                    end
+                end
+            end
+            local yStr = #yielded > 0 and (" (yielded: " .. table.concat(yielded, ", ") .. ")") or ""
+            claimLines[#claimLines + 1] = string.format("|cff%s%s|r -> %s%s", ns.Theme:GetHex("accent"), c.key, tostring(c.owner), yStr)
+        end
+
+        local tpList = (type(suite.GetDetectedThirdPartyList) == "function" and suite:GetDetectedThirdPartyList()) or {}
+        local tpNames = {}
+        for _, item in ipairs(tpList) do
+            tpNames[#tpNames + 1] = item.label or item.id
+        end
+
+        local summaryFS = sec:CreateFontString(nil, "OVERLAY")
+        ns.UI.SetFont(summaryFS, 10, "")
+        summaryFS:SetPoint("TOPLEFT", 12, cy)
+        summaryFS:SetWidth(562)
+        summaryFS:SetJustifyH("LEFT")
+        local txt = (#claimLines > 0) and ("Active Ownership:\n  " .. table.concat(claimLines, "\n  ")) or "No shared feature claims active."
+        if #tpNames > 0 then
+            txt = txt .. "\nRespected 3rd-Party Addons: |cff94a3b8" .. table.concat(tpNames, ", ") .. "|r"
+        end
+        summaryFS:SetText(txt)
+        local lineCount = 2 + #claimLines + (#tpNames > 0 and 1 or 0)
+        return cy - (lineCount * 14 + 8)
     end)
     StackSections(secs)
 end
@@ -300,6 +405,8 @@ local function BuildUnitFramesTab()
                 function() return uf.showClassResources end, function(v) uf.showClassResources = v; ns:RefreshAll() end, duf.showClassResources),
             ns.UI.CreateCheckbox(sec, "Threat Glow & Combat Eye", "Eldritch Eye combat badge & aggro border glow",
                 function() return uf.showCombatEye end, function(v) uf.showCombatEye = v; uf.showThreatGlow = v; ns:RefreshAll() end, duf.showCombatEye),
+            ns.UI.CreateCheckbox(sec, "Combat Eye: Player & Target Only", "Hide combat eye badge on smaller Pet, ToT & Focus frames",
+                function() return uf.combatEyeOnlyPlayerTarget ~= false end, function(v) uf.combatEyeOnlyPlayerTarget = v; ns:RefreshAll() end, duf.combatEyeOnlyPlayerTarget),
             ns.UI.CreateCheckbox(sec, "Sanity Vignette Screen Aura", "Subtle tentacle-vein screen edge pulse in combat / low HP",
                 function() return uf.sanityVignette end, function(v) uf.sanityVignette = v; ns:RefreshAll() end, duf.sanityVignette),
             ns.UI.CreateSlider(sec, "Sanity Vignette Intensity", "Max opacity of screen-edge vignette", 0.10, 0.85, 0.05, "%.2f",
@@ -353,12 +460,20 @@ local function BuildCastBarsTab()
 
     secs[#secs + 1] = AddSectionFlow("Eldritch Cast Bars", function(sec, y)
         return PlaceTwoCol(sec, {
-            ns.UI.CreateCheckbox(sec, "Hide Blizzard Cast Bar", "Hide default player cast bar",
+            ns.UI.CreateCheckbox(sec, "Hide Blizzard Player Cast Bar", "Hide default player cast bar",
                 function() return cb.hideBlizzardPlayerCast end, function(v) cb.hideBlizzardPlayerCast = v; ns:RefreshAll() end, dcb.hideBlizzardPlayerCast),
+            ns.UI.CreateCheckbox(sec, "Hide Blizzard Target Cast Bar", "Hide default target cast bar",
+                function() return cb.hideBlizzardTargetCast ~= false end, function(v) cb.hideBlizzardTargetCast = v; ns:RefreshAll() end, dcb.hideBlizzardTargetCast),
+            ns.UI.CreateCheckbox(sec, "Hide Blizzard Focus Cast Bar", "Hide default focus cast bar",
+                function() return cb.hideBlizzardFocusCast ~= false end, function(v) cb.hideBlizzardFocusCast = v; ns:RefreshAll() end, dcb.hideBlizzardFocusCast),
             ns.UI.CreateCheckbox(sec, "Show Spell Icon", "Render spell icon beside cast bar",
                 function() return cb.showIcon end, function(v) cb.showIcon = v; ns:RefreshAll() end, dcb.showIcon),
             ns.UI.CreateCheckbox(sec, "Show Cast Timer", "Display remaining seconds",
                 function() return cb.showTimer end, function(v) cb.showTimer = v; ns:RefreshAll() end, dcb.showTimer),
+            ns.UI.CreateCheckbox(sec, "Show Cast Spark", "Render glowing progress spark (open timing)",
+                function() return cb.showSpark ~= false end, function(v) cb.showSpark = v; ns:RefreshAll() end, dcb.showSpark),
+            ns.UI.CreateCheckbox(sec, "Show Uninterruptible Shield", "Display sealed shield & aura for protected casts",
+                function() return cb.showUninterruptibleShield ~= false end, function(v) cb.showUninterruptibleShield = v; ns:RefreshAll() end, dcb.showUninterruptibleShield),
             ns.UI.CreateCheckbox(sec, "Player Latency Safe Zone", "Show network ping overlay on player bar",
                 function() return cb.showLatency end, function(v) cb.showLatency = v; ns:RefreshAll() end, dcb.showLatency),
             ns.UI.CreateSlider(sec, "Player Cast Width", "Player cast bar width", 140, 420, 4, "%d px",
@@ -402,8 +517,20 @@ local function BuildActionBarsTab()
         local ny = PlaceTwoCol(sec, {
             ns.UI.CreateCheckbox(sec, "Skin Blizzard Action Buttons", "Clean obsidian borders & cropped icons",
                 function() return ab.skinBlizzardBars end, function(v) ab.skinBlizzardBars = v; ns:RefreshAll() end, dab.skinBlizzardBars),
-            ns.UI.CreateCheckbox(sec, "Hide Blizzard Gryphons", "Remove default MainMenuBar endcaps",
+            ns.UI.CreateCheckbox(sec, "Optimize Action Bar Layout", "Align bottom bars cleanly above XP & Info bars",
+                function() return ab.optimizeLayout ~= false end, function(v) ab.optimizeLayout = v; ns:RefreshAll() end, dab.optimizeLayout),
+            ns.UI.CreateCheckbox(sec, "Hide Blizzard Gryphons", "Remove default MainActionBar endcaps & bar art",
                 function() return ab.hideGryphons end, function(v) ab.hideGryphons = v; ns:RefreshAll() end, dab.hideGryphons),
+            ns.UI.CreateCheckbox(sec, "Hide Blizzard XP / Rep Bar", "Suppress StatusTrackingBarManager duplicate bar",
+                function() return ab.hideBlizzardXP ~= false end, function(v) ab.hideBlizzardXP = v; ns:RefreshAll() end, dab.hideBlizzardXP),
+            ns.UI.CreateCheckbox(sec, "Tuck Micro Menu & Bags", "Anchor MicroMenu & Bags cleanly above Bottom DataBar",
+                function() return ab.tuckMicroAndBags ~= false end, function(v) ab.tuckMicroAndBags = v; ns:RefreshAll() end, dab.tuckMicroAndBags),
+            ns.UI.CreateCheckbox(sec, "Fade Micro Menu & Bags", "Dim MicroMenu & Bags until hovered",
+                function() return ab.fadeMicroAndBags ~= false end, function(v) ab.fadeMicroAndBags = v; ns:RefreshAll() end, dab.fadeMicroAndBags),
+            ns.UI.CreateSlider(sec, "Action Bar Scale", "Uniform scale for optimized action bars", 0.65, 1.15, 0.01, "%.2fx",
+                function() return ab.barScale or 0.86 end, function(v) ab.barScale = v; ns:RefreshAll() end, dab.barScale),
+            ns.UI.CreateSlider(sec, "Action Bar Spacing", "Vertical gap between stacked bars", 0, 12, 1, "%d px",
+                function() return ab.barSpacing or 4 end, function(v) ab.barSpacing = v; ns:RefreshAll() end, dab.barSpacing),
             ns.UI.CreateCheckbox(sec, "Shorten Hotkey Labels", "Abbreviate Shift/Ctrl/Alt/MouseWheel labels",
                 function() return ab.cleanHotkeys end, function(v) ab.cleanHotkeys = v; ns:RefreshAll() end, dab.cleanHotkeys),
             ns.UI.CreateCheckbox(sec, "Show Macro Names", "Display macro text on buttons",
@@ -429,13 +556,19 @@ local function BuildActionBarsTab()
                 function() return mm.shape end, function(v) mm.shape = v; ns:RefreshAll() end, dmm.shape),
             ns.UI.CreateSlider(sec, "Minimap Size", "Width & height in pixels", 120, 260, 4, "%d px",
                 function() return mm.size end, function(v) mm.size = v; ns:RefreshAll() end, dmm.size),
+            ns.UI.CreateCheckbox(sec, "Strip Blizzard Minimap Chrome", "Hide default ring, clock, zone banner & zoom buttons",
+                function() return mm.hideBlizzardChrome ~= false end, function(v) mm.hideBlizzardChrome = v; ns:RefreshAll() end, dmm.hideBlizzardChrome),
+            ns.UI.CreateCheckbox(sec, "Show Tracking Icon", "Dock minimap tracking icon inside top-left corner",
+                function() return mm.showTrackingIcon ~= false end, function(v) mm.showTrackingIcon = v; ns:RefreshAll() end, dmm.showTrackingIcon),
+            ns.UI.CreateCheckbox(sec, "Show Mail Indicator", "Dock unread mail icon cleanly on minimap",
+                function() return mm.showMailIcon ~= false end, function(v) mm.showMailIcon = v; ns:RefreshAll() end, dmm.showMailIcon),
             ns.UI.CreateCheckbox(sec, "Show Zone Header", "Display colored territory banner above map",
                 function() return mm.showHeader end, function(v) mm.showHeader = v; ns:RefreshAll() end, dmm.showHeader),
             ns.UI.CreateCheckbox(sec, "Show Live Coordinates", "Display X, Y player coordinates",
                 function() return mm.showCoords end, function(v) mm.showCoords = v; ns:RefreshAll() end, dmm.showCoords),
-            ns.UI.CreateCheckbox(sec, "Show Clock", "Display time in minimap corner",
+            ns.UI.CreateCheckbox(sec, "Show Clock", "Display time in minimap corner (Click: Calendar)",
                 function() return mm.showClock end, function(v) mm.showClock = v; ns:RefreshAll() end, dmm.showClock),
-            ns.UI.CreateCheckbox(sec, "Abyssal Button Vault", "Collect addon minimap buttons into drawer",
+            ns.UI.CreateCheckbox(sec, "Abyssal Button Vault", "Collect addon & ForeverSuite buttons into drawer",
                 function() return mm.buttonDrawer end, function(v) mm.buttonDrawer = v; ns:RefreshAll() end, dmm.buttonDrawer),
         }, y)
     end)
@@ -731,13 +864,13 @@ local function BuildHelpTab()
 end
 
 local SEARCH_INDEX = {
-    { tab = "home", keys = "preset balanced raid classic streamer banner flavor grid snap" },
+    { tab = "home", keys = "preset balanced raid classic streamer banner flavor grid snap suite ecosystem skinning" },
     { tab = "theme", keys = "theme color swatch carcosa rlyeh nyarlathotep innsmouth azathoth font border texture ornaments" },
     { tab = "modules", keys = "enable disable modules toggle subsystem" },
-    { tab = "unitFrames", keys = "player target focus pet tot health power portrait sanity vignette threat combo pips fade" },
-    { tab = "castBars", keys = "castbar cast latency icon timer xp experience rested reputation" },
-    { tab = "actionBars", keys = "actionbar hotkey macro gryphon keybind minimap ring square coords clock vault drawer" },
-    { tab = "dataBars", keys = "topbar bottombar databar rune gold bags durability tooltip anchor itemlevel spellid" },
+    { tab = "unitFrames", keys = "player target focus pet tot health power portrait sanity vignette threat combo pips fade eye" },
+    { tab = "castBars", keys = "castbar cast latency icon timer xp experience rested reputation shield spark target focus" },
+    { tab = "actionBars", keys = "actionbar hotkey macro gryphon keybind optimize scale micro bags minimap ring square coords clock vault drawer chrome tracking mail" },
+    { tab = "dataBars", keys = "topbar bottombar databar rune gold bags durability tooltip anchor itemlevel spellid suite" },
     { tab = "chat", keys = "chat editbox channel timestamp url copy gamemenu popup readycheck" },
     { tab = "qol", keys = "sell junk repair loot quest cinematic delete train all duel camera zoom flight timer reminder" },
     { tab = "profiles", keys = "profile export import rlyeh1 share copy reset" },
@@ -745,30 +878,37 @@ local SEARCH_INDEX = {
 }
 
 function CFG:RenderTab()
-    if not contentBody then return end
-    ClearBody()
-    for _, btn in ipairs(navBtns) do
-        if btn.tabId == activeTab then
-            local ar, ag, ab = ns.Theme:GetColor("accent")
-            btn:SetBackdropBorderColor(ar, ag, ab, 1)
-            btn.label:SetTextColor(ar, ag, ab)
-        else
-            ns.RestyleFrame(btn)
-            local tr, tg, tb = ns.Theme:GetColor("text")
-            btn.label:SetTextColor(tr, tg, tb)
+    if not contentBody or renderingTab then return end
+    renderingTab = true
+    local ok, err = xpcall(function()
+        ClearBody()
+        for _, btn in ipairs(navBtns) do
+            if btn.tabId == activeTab then
+                local ar, ag, ab = ns.Theme:GetColor("accent")
+                btn:SetBackdropBorderColor(ar, ag, ab, 1)
+                btn.label:SetTextColor(ar, ag, ab)
+            else
+                ns.RestyleFrame(btn)
+                local tr, tg, tb = ns.Theme:GetColor("text")
+                btn.label:SetTextColor(tr, tg, tb)
+            end
         end
-    end
-    if activeTab == "home" then BuildHomeTab()
-    elseif activeTab == "theme" then BuildThemeTab()
-    elseif activeTab == "modules" then BuildModulesTab()
-    elseif activeTab == "unitFrames" then BuildUnitFramesTab()
-    elseif activeTab == "castBars" then BuildCastBarsTab()
-    elseif activeTab == "actionBars" then BuildActionBarsTab()
-    elseif activeTab == "dataBars" then BuildDataBarsTab()
-    elseif activeTab == "chat" then BuildChatTab()
-    elseif activeTab == "qol" then BuildQoLTab()
-    elseif activeTab == "profiles" then BuildProfilesTab()
-    elseif activeTab == "help" then BuildHelpTab()
+        if activeTab == "home" then BuildHomeTab()
+        elseif activeTab == "theme" then BuildThemeTab()
+        elseif activeTab == "modules" then BuildModulesTab()
+        elseif activeTab == "unitFrames" then BuildUnitFramesTab()
+        elseif activeTab == "castBars" then BuildCastBarsTab()
+        elseif activeTab == "actionBars" then BuildActionBarsTab()
+        elseif activeTab == "dataBars" then BuildDataBarsTab()
+        elseif activeTab == "chat" then BuildChatTab()
+        elseif activeTab == "qol" then BuildQoLTab()
+        elseif activeTab == "profiles" then BuildProfilesTab()
+        elseif activeTab == "help" then BuildHelpTab()
+        end
+    end, function(e) return tostring(e) end)
+    renderingTab = false
+    if not ok and ns.LogError then
+        ns.LogError("ConfigUI", "RenderTab", err)
     end
 end
 
@@ -871,10 +1011,19 @@ end
 
 function CFG:Open(tabId)
     EnsureGrimoireFrame()
-    if tabId then activeTab = tabId end
+    local resolved = ResolveTabId(tabId)
+    if resolved then activeTab = resolved end
     ns.RestyleFrame(frame)
     self:RenderTab()
     frame:Show()
+end
+
+function CFG:ShowTab(tabId)
+    self:Open(tabId or activeTab)
+end
+
+function CFG:IsShown()
+    return (frame and frame:IsShown()) and true or false
 end
 
 function CFG:Toggle(tabId)
@@ -898,6 +1047,17 @@ function CFG:Init()
             CFG:RenderTab()
         end
     end)
+    local suite = ns.Suite or _G.ForeverSuite
+    if suite and type(suite.On) == "function" then
+        local function onSuiteChanged()
+            if frame and frame:IsShown() and activeTab == "home" then
+                CFG:RenderTab()
+            end
+        end
+        suite:On("ADDON_REGISTERED", onSuiteChanged)
+        suite:On("CLAIM_CHANGED", onSuiteChanged)
+        suite:On("UI_HOST_REGISTERED", onSuiteChanged)
+    end
 end
 
 function CFG:Enable() end

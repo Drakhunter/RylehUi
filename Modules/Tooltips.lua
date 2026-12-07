@@ -20,6 +20,11 @@ local function IsAllowedTooltip(tt)
     return name and ALLOWED_TOOLTIPS[name] or false
 end
 
+local function IsOwnedElsewhere(featureId)
+    local S = ns.Suite or _G.ForeverSuite
+    return (S and type(S.IsFeatureOwnedByOther) == "function" and S:IsFeatureOwnedByOther(featureId, "RlyehUI")) and true or false
+end
+
 local function StyleTooltip(tt)
     if not tt then return end
     local cfg = ns.db and ns.db.tooltips
@@ -105,7 +110,7 @@ local function OnItemPostCall(tt, data)
         end
     end
 
-    if cfg.showBagCount and C_Item and C_Item.GetItemCount then
+    if cfg.showBagCount and not IsOwnedElsewhere("tooltip.altInventory") and C_Item and C_Item.GetItemCount then
         local bags = ns.SafeNumber(C_Item.GetItemCount(itemID, false), 0)
         local total = ns.SafeNumber(C_Item.GetItemCount(itemID, true), bags)
         if total > 0 then
@@ -113,7 +118,7 @@ local function OnItemPostCall(tt, data)
         end
     end
 
-    if cfg.showVendorPrice and C_Item and C_Item.GetItemInfo then
+    if cfg.showVendorPrice and not IsOwnedElsewhere("tooltip.vendorPrice") and C_Item and C_Item.GetItemInfo then
         local _, _, _, _, _, _, _, _, _, _, sellPrice = C_Item.GetItemInfo(lookup)
         sellPrice = ns.SafeNumber(sellPrice, nil)
         if sellPrice and sellPrice > 0 then
@@ -193,12 +198,18 @@ function TT:Enable()
 end
 
 function TT:Disable()
+    if ns.SuiteHost and type(ns.SuiteHost.SyncClaims) == "function" then
+        ns.SuiteHost:SyncClaims()
+    end
 end
 
 function TT:Apply()
     for name in pairs(ALLOWED_TOOLTIPS) do
         local tt = _G[name]
         if tt then StyleTooltip(tt) end
+    end
+    if ns.SuiteHost and type(ns.SuiteHost.SyncClaims) == "function" then
+        ns.SuiteHost:SyncClaims()
     end
 end
 

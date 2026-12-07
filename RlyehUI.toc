@@ -12,11 +12,13 @@
 ## AddonCompartmentFuncOnLeave: RlyehUI_OnCompartmentLeave
 
 Core\Init.lua
+Core\SuiteBridge.lua
 Core\Themes.lua
 Core\Defaults.lua
 Core\Profiles.lua
 Core\Skin.lua
 Core\Mover.lua
+Core\SuiteHost.lua
 
 Modules\UnitFrames.lua
 Modules\CastBars.lua
