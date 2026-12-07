@@ -66,7 +66,7 @@ end
 
 DB.RUNE_ORDER = {
     "zone", "coords", "gold", "bags", "durability", "xprep", "perf",
-    "clock", "stats", "session", "social", "professions", "mail", "ruleset", "hub",
+    "clock", "stats", "session", "social", "professions", "mail", "ruleset", "suite", "hub",
 }
 
 DB.RUNES = {
@@ -396,6 +396,109 @@ DB.RUNES = {
         end,
         onClick = function() if ns.ConfigUI then ns.ConfigUI:Toggle() end end,
     },
+    suite = {
+        label = "ForeverSuite",
+        text = function()
+            local S = ns.Suite or _G.ForeverSuite
+            local addons = (S and type(S.GetAddons) == "function") and S:GetAddons() or nil
+            local count = type(addons) == "table" and #addons or 0
+            if count > 1 then
+                return "|cff2dd4bfSuite:" .. tostring(count) .. "|r"
+            end
+            return "|cff64748bR'lyeh|r"
+        end,
+        tooltip = function(tt)
+            tt:AddLine("Forever Suite Ecosystem", 0.18, 0.83, 0.75)
+            local S = ns.Suite or _G.ForeverSuite
+            if not S then
+                tt:AddLine("Standalone Mode (ForeverSuite inactive)", 0.6, 0.7, 0.75)
+            else
+                local addons = type(S.GetAddons) == "function" and S:GetAddons() or {}
+                if #addons > 0 then
+                    tt:AddLine(" ")
+                    tt:AddLine("Registered Addons:", 0.85, 0.9, 0.92)
+                    for _, rec in ipairs(addons) do
+                        local hex = tostring(rec.colorHex or "2dd4bf"):gsub("^#", "")
+                        if #hex ~= 6 or not hex:match("^[0-9a-fA-F]+$") then
+                            hex = "2dd4bf"
+                        end
+                        local left = string.format("|cff%s%s|r", hex, tostring(rec.id or rec.name or "?"))
+                        local sumText = ""
+                        if type(rec.getSummary) == "function" then
+                            local ok, sum = pcall(rec.getSummary)
+                            if ok and type(sum) == "table" and type(sum.text) == "string" and sum.text ~= "" then
+                                sumText = sum.text
+                            elseif ok and type(sum) == "string" and sum ~= "" then
+                                sumText = sum
+                            end
+                        end
+                        local slashStr = (type(rec.slash) == "string" and rec.slash ~= "") and rec.slash or ""
+                        local right = ""
+                        if sumText ~= "" and slashStr ~= "" then
+                            right = sumText .. " |cff64748b" .. slashStr .. "|r"
+                        elseif sumText ~= "" then
+                            right = sumText
+                        elseif slashStr ~= "" then
+                            right = "|cff64748b" .. slashStr .. "|r"
+                        end
+                        tt:AddDoubleLine(left, right, 1, 1, 1, 0.85, 0.9, 0.92)
+                    end
+                end
+
+                local claims = type(S.GetAllClaims) == "function" and S:GetAllClaims() or {}
+                if #claims > 0 then
+                    tt:AddLine(" ")
+                    tt:AddLine("Active Feature Owners:", 0.85, 0.9, 0.92)
+                    for _, c in ipairs(claims) do
+                        local ownerRec = type(S.GetAddon) == "function" and S:GetAddon(c.owner)
+                        local oHex = tostring((ownerRec and ownerRec.colorHex) or "34d399"):gsub("^#", "")
+                        if #oHex ~= 6 or not oHex:match("^[0-9a-fA-F]+$") then
+                            oHex = "34d399"
+                        end
+                        local val = string.format("-> |cff%s%s|r (p%s)", oHex, tostring(c.owner), tostring(c.priority or 0))
+                        if type(c.contenders) == "table" and #c.contenders > 1 then
+                            local yielded = {}
+                            for _, cont in ipairs(c.contenders) do
+                                if cont.owner ~= c.owner then
+                                    yielded[#yielded + 1] = tostring(cont.owner)
+                                end
+                            end
+                            if #yielded > 0 then
+                                val = val .. " |cff64748b(yielded: " .. table.concat(yielded, ",") .. ")|r"
+                            end
+                        end
+                        tt:AddDoubleLine("  " .. tostring(c.key), val, 0.7, 0.75, 0.8, 1, 1, 1)
+                    end
+                end
+
+                local tp = type(S.GetDetectedThirdPartyList) == "function" and S:GetDetectedThirdPartyList() or {}
+                if #tp > 0 then
+                    local names = {}
+                    for _, item in ipairs(tp) do
+                        names[#names + 1] = tostring(item.label or item.id)
+                    end
+                    tt:AddLine(" ")
+                    tt:AddDoubleLine("3rd-Party Detected:", table.concat(names, ", "), 0.65, 0.85, 0.95, 0.85, 0.9, 0.92)
+                end
+            end
+            tt:AddLine(" ")
+            tt:AddLine("Left-Click: Open Eldritch Grimoire", 0.6, 0.7, 0.75)
+            tt:AddLine("Right-Click: Toggle Necronomicon Info Hub", 0.6, 0.7, 0.75)
+        end,
+        onClick = function(_, btn)
+            if btn == "RightButton" then
+                if ns.InfoHub and ns.InfoHub.Toggle then
+                    ns.InfoHub:Toggle()
+                end
+            elseif ns.ConfigUI then
+                if ns.ConfigUI.ShowTab then
+                    ns.ConfigUI:ShowTab("general")
+                elseif ns.ConfigUI.Toggle then
+                    ns.ConfigUI:Toggle()
+                end
+            end
+        end,
+    },
     hub = {
         label = "Necronomicon Hub",
         text = function()
@@ -406,6 +509,24 @@ DB.RUNES = {
             tt:AddLine("Left-Click: Open Information Center (/rlyeh hub)", 0.85, 0.9, 0.92)
             tt:AddLine("Right-Click: Open Eldritch Grimoire (/rlyeh)", 0.85, 0.9, 0.92)
             tt:AddLine("Shift+Click: Astral Unlock Mode (/rlyeh move)", 0.85, 0.9, 0.92)
+            local S = ns.Suite or _G.ForeverSuite
+            local addons = (S and type(S.GetAddons) == "function") and S:GetAddons() or {}
+            if type(addons) == "table" and #addons > 1 then
+                local siblings = {}
+                for _, rec in ipairs(addons) do
+                    if rec.id ~= "RlyehUI" then
+                        local hex = tostring(rec.colorHex or "2dd4bf"):gsub("^#", "")
+                        if #hex ~= 6 or not hex:match("^[0-9a-fA-F]+$") then
+                            hex = "2dd4bf"
+                        end
+                        siblings[#siblings + 1] = string.format("|cff%s%s|r", hex, tostring(rec.shortLabel or rec.name or rec.id))
+                    end
+                end
+                if #siblings > 0 then
+                    tt:AddLine(" ")
+                    tt:AddDoubleLine("ForeverSuite:", table.concat(siblings, ", "), 0.65, 0.85, 0.95, 1, 1, 1)
+                end
+            end
         end,
         onClick = function(_, btn)
             if IsShiftKeyDown and IsShiftKeyDown() and ns.Mover then
@@ -543,7 +664,7 @@ end
 
 ns:RegisterModule("DataBars", {
     title = "Top & Bottom Info DataBars",
-    desc = "Two customizable telemetry strips with 15 swappable Information Runes (Gold, Bags, Durability, Coords, Stats, Hub & more).",
+    desc = "Two customizable telemetry strips with 16 swappable Information Runes (Gold, Bags, Durability, Coords, Stats, Suite, Hub & more).",
     order = 50,
     defaultEnabled = true,
 }, DB)

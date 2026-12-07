@@ -4,7 +4,7 @@ local AB = {}
 ns.ActionBars = AB
 
 local BAR_PREFIXES = {
-    { prefix = "ActionButton", count = 12, barName = "MainActionBar", bindPrefix = "ACTIONBUTTON" },
+    { prefix = "ActionButton", count = 12, barName = "MainActionBar", fallbackBarName = "MainMenuBar", bindPrefix = "ACTIONBUTTON" },
     { prefix = "MultiBarBottomLeftButton", count = 12, barName = "MultiBarBottomLeft", bindPrefix = "MULTIACTIONBAR1BUTTON" },
     { prefix = "MultiBarBottomRightButton", count = 12, barName = "MultiBarBottomRight", bindPrefix = "MULTIACTIONBAR2BUTTON" },
     { prefix = "MultiBarRightButton", count = 12, barName = "MultiBarRight", bindPrefix = "MULTIACTIONBAR3BUTTON" },
@@ -12,11 +12,36 @@ local BAR_PREFIXES = {
     { prefix = "MultiBar5Button", count = 12, barName = "MultiBar5", bindPrefix = "MULTIACTIONBAR5BUTTON" },
     { prefix = "MultiBar6Button", count = 12, barName = "MultiBar6", bindPrefix = "MULTIACTIONBAR6BUTTON" },
     { prefix = "MultiBar7Button", count = 12, barName = "MultiBar7", bindPrefix = "MULTIACTIONBAR7BUTTON" },
-    { prefix = "PetActionButton", count = 10, barName = "PetActionBar", bindPrefix = "BONUSACTIONBUTTON" },
-    { prefix = "StanceButton", count = 10, barName = "StanceBar", bindPrefix = "SHAPESHIFTBUTTON" },
+    { prefix = "PetActionButton", count = 10, barName = "PetActionBar", fallbackBarName = "PetActionBarFrame", bindPrefix = "BONUSACTIONBUTTON" },
+    { prefix = "StanceButton", count = 10, barName = "StanceBar", fallbackBarName = "StanceBarFrame", bindPrefix = "SHAPESHIFTBUTTON" },
+}
+
+local LAYOUT_BAR_NAMES = {
+    "MultiBarBottomLeft",
+    "MultiBarBottomRight",
+    "StanceBar",
+    "StanceBarFrame",
+    "PetActionBar",
+    "PetActionBarFrame",
+    "MultiBarRight",
+    "MultiBarLeft",
 }
 
 local skinnedButtons = {}
+local origButtonState = {}
+local savedOrigLayout = {}
+local buttonHoverHooks = {}
+local barFadeHooks = {}
+local barLayoutHooks = {}
+local barButtonMap = {}
+local microBagsHooks = {}
+local suppressedHooks = {}
+local stateFlags = { gryphons = false, blizzXP = false }
+local applyingLayout = false
+local eventsRegistered = false
+local editModeHooked = false
+local layoutTimerPending = false
+local pendingFullApply = false
 local keybindOverlay = nil
 local keybindBanner = nil
 local keybindActive = false
@@ -40,9 +65,91 @@ local function ShortenHotkey(text)
     return s
 end
 
-local function SkinActionButton(btn, bindCmd)
+local function EnsureButtonHoverHook(btn, bindCmd)
     if not btn then return end
     btn._rlyehBindCmd = bindCmd
+    if not buttonHoverHooks[btn] and btn.HookScript then
+        buttonHoverHooks[btn] = true
+        btn:HookScript("OnEnter", function(self)
+            if not ns:IsModuleEnabled("ActionBars") then return end
+            if keybindActive then
+                AB:BindAttach(self)
+            end
+            AB:UpdateBarFade()
+        end)
+        btn:HookScript("OnLeave", function()
+            if not ns:IsModuleEnabled("ActionBars") then return end
+            AB:UpdateBarFade()
+        end)
+    end
+end
+
+local function RestoreActionButton(btn)
+    if not btn then return end
+    if btn._rlyehOverlay then
+        btn._rlyehOverlay:Hide()
+    end
+    local bname = btn.GetName and btn:GetName()
+    local st = origButtonState[btn]
+    if st then
+        local icon = btn.icon or (bname and _G[bname .. "Icon"])
+        if icon and icon.SetTexCoord then
+            icon:SetTexCoord(0, 1, 0, 1)
+        end
+        if icon and icon.AddMaskTexture and btn.IconMask and st.hadIconMask then
+            pcall(icon.AddMaskTexture, icon, btn.IconMask)
+        end
+        if btn.IconMask then
+            if btn.IconMask.SetAlpha and st.maskAlpha ~= nil then btn.IconMask:SetAlpha(st.maskAlpha) end
+            if not (InCombatLockdown and InCombatLockdown()) and st.maskShown and btn.IconMask.Show then
+                btn.IconMask:Show()
+            end
+        end
+        local norm = btn.NormalTexture or (btn.GetNormalTexture and btn:GetNormalTexture()) or (bname and _G[bname .. "NormalTexture"])
+        if norm and norm.SetAlpha and st.normAlpha ~= nil then norm:SetAlpha(st.normAlpha) end
+        if btn.SlotBackground and btn.SlotBackground.SetAlpha and st.slotBgAlpha ~= nil then
+            btn.SlotBackground:SetAlpha(st.slotBgAlpha)
+        end
+        if btn.SlotArt then
+            if btn.SlotArt.SetAlpha and st.slotArtAlpha ~= nil then btn.SlotArt:SetAlpha(st.slotArtAlpha) end
+            if not (InCombatLockdown and InCombatLockdown()) and st.slotArtShown and btn.SlotArt.Show then
+                btn.SlotArt:Show()
+            end
+        end
+        local floatingBG = btn.FloatingBG or (bname and _G[bname .. "FloatingBG"])
+        if floatingBG and floatingBG.SetAlpha and st.floatingAlpha ~= nil then floatingBG:SetAlpha(st.floatingAlpha) end
+        local border = btn.Border or (bname and _G[bname .. "Border"])
+        if border and border.SetAlpha and st.borderAlpha ~= nil then border:SetAlpha(st.borderAlpha) end
+    end
+    local macroName = btn.Name or (bname and _G[bname .. "Name"])
+    if macroName and macroName.SetAlpha then
+        macroName:SetAlpha(1)
+    end
+end
+
+local function SkinActionButton(btn, bindCmd)
+    if not btn then return end
+    EnsureButtonHoverHook(btn, bindCmd)
+
+    local bname = btn.GetName and btn:GetName()
+    local norm = btn.NormalTexture or (btn.GetNormalTexture and btn:GetNormalTexture()) or (bname and _G[bname .. "NormalTexture"])
+    local slotBg = btn.SlotBackground
+    local floatingBG = btn.FloatingBG or (bname and _G[bname .. "FloatingBG"])
+    local border = btn.Border or (bname and _G[bname .. "Border"])
+
+    if not origButtonState[btn] then
+        origButtonState[btn] = {
+            hadIconMask = btn.IconMask ~= nil,
+            maskAlpha = (btn.IconMask and btn.IconMask.GetAlpha and btn.IconMask:GetAlpha()) or 1,
+            maskShown = (btn.IconMask and btn.IconMask.IsShown and btn.IconMask:IsShown()) and true or false,
+            normAlpha = (norm and norm.GetAlpha and norm:GetAlpha()) or 1,
+            slotBgAlpha = (slotBg and slotBg.GetAlpha and slotBg:GetAlpha()) or 1,
+            slotArtAlpha = (btn.SlotArt and btn.SlotArt.GetAlpha and btn.SlotArt:GetAlpha()) or 1,
+            slotArtShown = (btn.SlotArt and btn.SlotArt.IsShown and btn.SlotArt:IsShown()) and true or false,
+            floatingAlpha = (floatingBG and floatingBG.GetAlpha and floatingBG:GetAlpha()) or 1,
+            borderAlpha = (border and border.GetAlpha and border:GetAlpha()) or 1,
+        }
+    end
 
     if not skinnedButtons[btn] then
         local overlay = CreateFrame("Frame", nil, btn, "BackdropTemplate")
@@ -53,45 +160,67 @@ local function SkinActionButton(btn, bindCmd)
         ns.SkinFrame(overlay, { bgKey = "panel", borderKey = "borderMuted", borderStyle = "clean", ornaments = false, alpha = 0 })
         btn._rlyehOverlay = overlay
 
-        local icon = btn.icon or _G[btn:GetName() .. "Icon"]
+        local icon = btn.icon or (bname and _G[bname .. "Icon"])
         if icon and icon.SetTexCoord then
             icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         end
-        local norm = btn.NormalTexture or (btn.GetNormalTexture and btn:GetNormalTexture()) or _G[btn:GetName() .. "NormalTexture"]
+        if icon and icon.RemoveMaskTexture and btn.IconMask then
+            pcall(icon.RemoveMaskTexture, icon, btn.IconMask)
+        end
+        if btn.IconMask then
+            if btn.IconMask.SetAlpha then btn.IconMask:SetAlpha(0) end
+            if not (InCombatLockdown and InCombatLockdown()) and btn.IconMask.Hide then
+                btn.IconMask:Hide()
+            end
+        end
+
         if norm and norm.SetAlpha then
             norm:SetAlpha(0)
         end
-        local slotBg = btn.SlotBackground
         if slotBg and slotBg.SetAlpha then
             slotBg:SetAlpha(0.35)
         end
-
-        btn:HookScript("OnEnter", function(self)
-            if keybindActive then
-                AB:BindAttach(self)
+        if btn.SlotArt then
+            if btn.SlotArt.SetAlpha then btn.SlotArt:SetAlpha(0) end
+            if not (InCombatLockdown and InCombatLockdown()) and btn.SlotArt.Hide then
+                btn.SlotArt:Hide()
             end
-        end)
+        end
+        if floatingBG and floatingBG.SetAlpha then
+            floatingBG:SetAlpha(0)
+        end
+        if border and border.SetAlpha then
+            border:SetAlpha(0.25)
+        end
 
         skinnedButtons[btn] = true
     else
-        ns.RestyleFrame(btn._rlyehOverlay)
+        if btn._rlyehOverlay then
+            btn._rlyehOverlay:Show()
+            ns.RestyleFrame(btn._rlyehOverlay)
+        end
     end
 
     local cfg = ns.db and ns.db.actionBars
     if not cfg then return end
 
-    local hotkey = btn.HotKey or _G[btn:GetName() .. "HotKey"]
+    local hotkey = btn.HotKey or (bname and _G[bname .. "HotKey"])
     if hotkey and hotkey.GetText then
         ns.UI.SetFont(hotkey, 10, "OUTLINE")
         if cfg.cleanHotkeys then
             local txt = hotkey:GetText()
-            if txt and not ns.IsSecret(txt) then
+            if txt ~= nil and not ns.IsSecret(txt) then
                 hotkey:SetText(ShortenHotkey(txt))
             end
         end
     end
 
-    local macroName = btn.Name or _G[btn:GetName() .. "Name"]
+    local count = btn.Count or (bname and _G[bname .. "Count"])
+    if count then
+        ns.UI.SetFont(count, 10, "OUTLINE")
+    end
+
+    local macroName = btn.Name or (bname and _G[bname .. "Name"])
     if macroName then
         if cfg.showMacroNames then
             macroName:SetAlpha(1)
@@ -101,42 +230,487 @@ local function SkinActionButton(btn, bindCmd)
     end
 end
 
-local function SetGryphonsHidden(hide)
-    ns.DeferCombat("AB_Gryphons", function()
-        local targets = {
-            MainMenuBarArtFrame and MainMenuBarArtFrame.LeftEndCap,
-            MainMenuBarArtFrame and MainMenuBarArtFrame.RightEndCap,
-            MainMenuBarArtFrame and MainMenuBarArtFrame.Background,
-            MainMenuBar and MainMenuBar.EndCaps,
-            MainMenuBarLeftEndCap,
-            MainMenuBarRightEndCap,
-        }
-        for _, f in ipairs(targets) do
-            if f then
-                if hide then f:Hide() else f:Show() end
+local function SuppressBlizzFrame(f, hide, keyFlag)
+    if not f then return end
+    if not suppressedHooks[f] and type(hooksecurefunc) == "function" then
+        if type(f.Show) == "function" then
+            hooksecurefunc(f, "Show", function(self)
+                if stateFlags[keyFlag] and self._rlyehSuppressKey == keyFlag then
+                    if self.SetAlpha then self:SetAlpha(0) end
+                    if not (InCombatLockdown and InCombatLockdown()) and self.Hide then
+                        self:Hide()
+                    end
+                end
+            end)
+        end
+        if type(f.SetShown) == "function" then
+            hooksecurefunc(f, "SetShown", function(self, shown)
+                if shown and stateFlags[keyFlag] and self._rlyehSuppressKey == keyFlag then
+                    if self.SetAlpha then self:SetAlpha(0) end
+                    if not (InCombatLockdown and InCombatLockdown()) and self.Hide then
+                        self:Hide()
+                    end
+                end
+            end)
+        end
+        suppressedHooks[f] = true
+    end
+
+    if hide then
+        if f._rlyehSuppressKey ~= keyFlag then
+            f._rlyehWasShown = (f.IsShown and f:IsShown()) and true or false
+        end
+        f._rlyehSuppressKey = keyFlag
+        if f.SetAlpha then f:SetAlpha(0) end
+        if not (InCombatLockdown and InCombatLockdown()) and f.Hide then
+            f:Hide()
+        end
+    else
+        if f._rlyehSuppressKey == keyFlag then
+            local wasShown = f._rlyehWasShown
+            f._rlyehSuppressKey = nil
+            f._rlyehWasShown = nil
+            if f.SetAlpha then f:SetAlpha(1) end
+            if not (InCombatLockdown and InCombatLockdown()) and wasShown and f.Show then
+                f:Show()
             end
+        end
+    end
+end
+
+local function SetGryphonsHidden(hide)
+    local h = hide and true or false
+    stateFlags.gryphons = h
+    ns.DeferCombat("AB_Gryphons", function()
+        local targets = {}
+        local function Add(f)
+            if f then targets[#targets + 1] = f end
+        end
+        if MainActionBar then
+            Add(MainActionBar.EndCaps)
+            if MainActionBar.EndCaps then
+                Add(MainActionBar.EndCaps.LeftEndCap)
+                Add(MainActionBar.EndCaps.RightEndCap)
+            end
+            Add(MainActionBar.BorderArt)
+            Add(MainActionBar.ActionBarPageNumber)
+        end
+        if MainMenuBarArtFrame then
+            Add(MainMenuBarArtFrame.LeftEndCap)
+            Add(MainMenuBarArtFrame.RightEndCap)
+            Add(MainMenuBarArtFrame.Background)
+        end
+        if MainMenuBar then
+            Add(MainMenuBar.EndCaps)
+        end
+        Add(MainMenuBarLeftEndCap)
+        Add(MainMenuBarRightEndCap)
+        for i = 1, #targets do
+            SuppressBlizzFrame(targets[i], h, "gryphons")
         end
     end)
 end
 
-function AB:UpdateBarFade()
+local function SetBlizzardXPHidden(hide)
+    local h = hide and true or false
+    stateFlags.blizzXP = h
+    ns.DeferCombat("AB_BlizzXP", function()
+        local targets = {}
+        local function Add(f)
+            if f then targets[#targets + 1] = f end
+        end
+        Add(StatusTrackingBarManager)
+        Add(MainMenuExpBar)
+        Add(ReputationWatchBar)
+        for i = 1, #targets do
+            SuppressBlizzFrame(targets[i], h, "blizzXP")
+        end
+    end)
+end
+
+local function IsBarOrChildHovered(bar, spec)
+    if not bar then return false end
+    if bar.IsMouseOver and bar:IsMouseOver() then
+        return true
+    end
+    if spec then
+        for i = 1, spec.count do
+            local btn = _G[spec.prefix .. i]
+            if btn and btn.IsMouseOver and btn:IsMouseOver() then
+                return true
+            end
+        end
+    end
+    local list = barButtonMap[bar]
+    if list then
+        for i = 1, #list do
+            local btn = list[i]
+            if btn and btn.IsMouseOver and btn:IsMouseOver() then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function AB:UpdateBarFade(forceInCombat)
+    if not ns:IsModuleEnabled("ActionBars") then return end
     local cfg = ns.db and ns.db.actionBars
     if not cfg then return end
-    local inCombat = InCombatLockdown and InCombatLockdown()
+    local inCombat
+    if forceInCombat ~= nil then
+        inCombat = forceInCombat and true or false
+    else
+        inCombat = ((InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player"), false))) and true or false
+    end
     local targetAlpha = 1.0
     if cfg.fadeOutOfCombat and not inCombat and not keybindActive then
         targetAlpha = cfg.oocAlpha or 0.40
     end
     for _, spec in ipairs(BAR_PREFIXES) do
-        local bar = _G[spec.barName]
+        local bar = _G[spec.barName] or (spec.fallbackBarName and _G[spec.fallbackBarName])
         if bar and bar.SetAlpha then
-            if bar.IsMouseOver and bar:IsMouseOver() then
+            if IsBarOrChildHovered(bar, spec) then
                 bar:SetAlpha(1.0)
             else
                 bar:SetAlpha(targetAlpha)
             end
         end
     end
+end
+
+local function IsFrameOrChildrenHovered(root)
+    if not root then return false end
+    if root.IsMouseOver and root:IsMouseOver() then
+        return true
+    end
+    if root.GetChildren then
+        local children = { root:GetChildren() }
+        for i = 1, #children do
+            local child = children[i]
+            if child then
+                if child.IsMouseOver and child:IsMouseOver() then
+                    return true
+                end
+                if child.GetChildren then
+                    local grand = { child:GetChildren() }
+                    for j = 1, #grand do
+                        local g = grand[j]
+                        if g and g.IsMouseOver and g:IsMouseOver() then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function HookMicroBagsHover(root, depth)
+    if not root or (depth or 0) > 3 then return end
+    if not microBagsHooks[root] and root.HookScript then
+        microBagsHooks[root] = true
+        pcall(root.HookScript, root, "OnEnter", function()
+            if ns:IsModuleEnabled("ActionBars") then
+                AB:UpdateMicroBagsFade()
+            end
+        end)
+        pcall(root.HookScript, root, "OnLeave", function()
+            if ns:IsModuleEnabled("ActionBars") then
+                AB:UpdateMicroBagsFade()
+            end
+        end)
+    end
+    if root.GetChildren then
+        local children = { root:GetChildren() }
+        for i = 1, #children do
+            HookMicroBagsHover(children[i], (depth or 0) + 1)
+        end
+    end
+end
+
+function AB:UpdateMicroBagsFade()
+    if not ns:IsModuleEnabled("ActionBars") then return end
+    local cfg = ns.db and ns.db.actionBars
+    if not cfg then return end
+    local micro = MicroMenuContainer or MicroMenu
+    local bags = BagsBar or MainMenuBarBackpackButton
+    local shouldFade = cfg.fadeMicroAndBags and true or false
+    if shouldFade then
+        if micro then HookMicroBagsHover(micro, 0) end
+        if bags then HookMicroBagsHover(bags, 0) end
+    end
+    local function ApplyFade(f)
+        if not f or not f.SetAlpha then return end
+        if not shouldFade then
+            f:SetAlpha(1.0)
+        elseif IsFrameOrChildrenHovered(f) then
+            f:SetAlpha(1.0)
+        else
+            f:SetAlpha(0.22)
+        end
+    end
+    ApplyFade(micro)
+    ApplyFade(bags)
+end
+
+local function EnsureBarHooks(bar)
+    if not bar then return end
+    if not barFadeHooks[bar] and bar.HookScript then
+        barFadeHooks[bar] = true
+        pcall(bar.HookScript, bar, "OnEnter", function()
+            if ns:IsModuleEnabled("ActionBars") then
+                AB:UpdateBarFade()
+            end
+        end)
+        pcall(bar.HookScript, bar, "OnLeave", function()
+            if ns:IsModuleEnabled("ActionBars") then
+                AB:UpdateBarFade()
+            end
+        end)
+    end
+end
+
+local function EnsureBarLayoutHooks(bar)
+    if not bar or barLayoutHooks[bar] or not bar.HookScript then return end
+    barLayoutHooks[bar] = true
+    pcall(bar.HookScript, bar, "OnShow", function()
+        if not applyingLayout and ns:IsModuleEnabled("ActionBars") then
+            AB:ApplyLayout()
+        end
+    end)
+    pcall(bar.HookScript, bar, "OnHide", function()
+        if not applyingLayout and ns:IsModuleEnabled("ActionBars") then
+            AB:ApplyLayout()
+        end
+    end)
+end
+
+local function SaveOrigFrameLayout(f)
+    if not f or savedOrigLayout[f] then return end
+    local pts = {}
+    if f.GetNumPoints and f.GetPoint then
+        local okN, np = pcall(f.GetNumPoints, f)
+        if okN and type(np) == "number" then
+            for i = 1, np do
+                local okP, pt, rel, relPt, x, y = pcall(f.GetPoint, f, i)
+                if okP and pt then
+                    pts[#pts + 1] = { pt, rel, relPt, x, y }
+                end
+            end
+        end
+    end
+    local sc = 1.0
+    if f.GetScale then
+        local okS, s = pcall(f.GetScale, f)
+        if okS and type(s) == "number" and s > 0 then sc = s end
+    end
+    savedOrigLayout[f] = { scale = sc, points = pts }
+end
+
+local function RestoreOptimizedLayouts()
+    ns.DeferCombat("AB_Layout", function()
+        if InCombatLockdown and InCombatLockdown() then return end
+        applyingLayout = true
+        pcall(function()
+            for f, orig in pairs(savedOrigLayout) do
+                if f then
+                    if f.SetScale and orig.scale then pcall(f.SetScale, f, orig.scale) end
+                    if f.ClearAllPoints and f.SetPoint and orig.points and #orig.points > 0 then
+                        pcall(f.ClearAllPoints, f)
+                        for i = 1, #orig.points do
+                            local p = orig.points[i]
+                            pcall(f.SetPoint, f, p[1], p[2], p[3], p[4], p[5])
+                        end
+                    end
+                end
+            end
+            for f in pairs(savedOrigLayout) do
+                savedOrigLayout[f] = nil
+            end
+            if EditModeManagerFrame and type(EditModeManagerFrame.UpdateLayoutInfo) == "function" then
+                pcall(EditModeManagerFrame.UpdateLayoutInfo, EditModeManagerFrame)
+            elseif type(UIParent_ManageFramePositions) == "function" then
+                pcall(UIParent_ManageFramePositions)
+            end
+        end)
+        applyingLayout = false
+    end)
+end
+
+local function GetBottomFrameTopEdge(frameObj, defaultEdge)
+    if frameObj and frameObj.GetTop then
+        local ok, top = pcall(frameObj.GetTop, frameObj)
+        local t = ok and ns.SafeNumber(top, nil) or nil
+        if t and t > 0 and t < 240 then
+            local sc = (frameObj.GetEffectiveScale and ns.SafeNumber(select(2, pcall(frameObj.GetEffectiveScale, frameObj)), 1)) or 1
+            local uSc = (UIParent and UIParent.GetEffectiveScale and ns.SafeNumber(select(2, pcall(UIParent.GetEffectiveScale, UIParent)), 1)) or 1
+            return t * (sc / (uSc > 0 and uSc or 1))
+        end
+    end
+    return defaultEdge
+end
+
+function AB:ApplyLayout()
+    if not ns:IsModuleEnabled("ActionBars") then return end
+    local cfg = ns.db and ns.db.actionBars
+    if not cfg then return end
+    if not cfg.optimizeLayout then
+        if next(savedOrigLayout) ~= nil then
+            RestoreOptimizedLayouts()
+        end
+        return
+    end
+    if applyingLayout then return end
+    if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then return end
+
+    ns.DeferCombat("AB_Layout", function()
+        if InCombatLockdown and InCombatLockdown() then return end
+        if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then return end
+        if not ns:IsModuleEnabled("ActionBars") then return end
+        local curCfg = ns.db and ns.db.actionBars
+        if not (curCfg and curCfg.optimizeLayout) or applyingLayout then return end
+
+        applyingLayout = true
+        local ok, err = pcall(function()
+            local dbCfg = ns.db and ns.db.dataBars
+            local bottomBarCfg = dbCfg and dbCfg.bottomBar
+            local bottomBarEnabled = ns:IsModuleEnabled("DataBars") and bottomBarCfg and bottomBarCfg.enabled
+            local bottomBarHeight = (bottomBarCfg and bottomBarCfg.height) or 22
+
+            local xpCfg = ns.db and ns.db.xpBar
+            local xpFrame = _G.RlyehUI_XPBar
+            local xpBarEnabled = ns:IsModuleEnabled("XPBar") and xpCfg and xpCfg.enabled and (not xpFrame or not xpFrame.IsShown or xpFrame:IsShown())
+            local xpBarHeight = (xpCfg and xpCfg.height) or 12
+
+            local bottomMover = ns.db and ns.db.movers and ns.db.movers.BottomDataBar
+            local bottomBarY = (bottomMover and bottomMover.point == "BOTTOM" and bottomMover.relPoint == "BOTTOM" and bottomMover.y) or 2
+            local xpMover = ns.db and ns.db.movers and ns.db.movers.XPBar
+            local xpBarY = (xpMover and xpMover.point == "BOTTOM" and xpMover.relPoint == "BOTTOM" and xpMover.y) or 26
+            local xpScale = (xpMover and xpMover.point == "BOTTOM" and xpMover.relPoint == "BOTTOM" and xpMover.scale) or 1.0
+
+            local bottomBarFrame = _G.RlyehUI_BottomDataBar
+            local bottomBarTop = GetBottomFrameTopEdge(bottomBarEnabled and bottomBarFrame, bottomBarY + bottomBarHeight)
+            local xpBarTop = GetBottomFrameTopEdge(xpBarEnabled and xpFrame, xpBarY + (xpBarHeight * xpScale))
+
+            local topEdge = 4
+            if bottomBarEnabled then
+                topEdge = math.max(topEdge, bottomBarTop)
+            end
+            if xpBarEnabled then
+                topEdge = math.max(topEdge, xpBarTop)
+            end
+            local bottomY = topEdge + 6
+
+            local scale = ns.Clamp(curCfg.barScale or 0.86, 0.60, 1.20)
+            local spacing = ns.Clamp(curCfg.barSpacing or 4, 0, 16)
+
+            for i = 1, #LAYOUT_BAR_NAMES do
+                local lb = _G[LAYOUT_BAR_NAMES[i]]
+                if lb then EnsureBarLayoutHooks(lb) end
+            end
+
+            local mainBar = MainActionBar or MainMenuBar
+            local lastCenterBar = nil
+            if mainBar and mainBar.SetScale and mainBar.ClearAllPoints and mainBar.SetPoint then
+                SaveOrigFrameLayout(mainBar)
+                mainBar:SetScale(scale)
+                mainBar:ClearAllPoints()
+                mainBar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
+                lastCenterBar = mainBar
+            end
+
+            if MultiBarBottomLeft and MultiBarBottomLeft.IsShown and MultiBarBottomLeft:IsShown() then
+                SaveOrigFrameLayout(MultiBarBottomLeft)
+                MultiBarBottomLeft:SetScale(scale)
+                MultiBarBottomLeft:ClearAllPoints()
+                if lastCenterBar then
+                    MultiBarBottomLeft:SetPoint("BOTTOM", lastCenterBar, "TOP", 0, spacing)
+                else
+                    MultiBarBottomLeft:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
+                end
+                lastCenterBar = MultiBarBottomLeft
+            end
+
+            if MultiBarBottomRight and MultiBarBottomRight.IsShown and MultiBarBottomRight:IsShown() then
+                SaveOrigFrameLayout(MultiBarBottomRight)
+                MultiBarBottomRight:SetScale(scale)
+                MultiBarBottomRight:ClearAllPoints()
+                if lastCenterBar then
+                    MultiBarBottomRight:SetPoint("BOTTOM", lastCenterBar, "TOP", 0, spacing)
+                else
+                    MultiBarBottomRight:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
+                end
+                lastCenterBar = MultiBarBottomRight
+            end
+
+            local stanceBar = StanceBar or StanceBarFrame
+            if stanceBar and stanceBar.IsShown and stanceBar:IsShown() and lastCenterBar then
+                SaveOrigFrameLayout(stanceBar)
+                stanceBar:SetScale(scale * 0.92)
+                stanceBar:ClearAllPoints()
+                stanceBar:SetPoint("BOTTOMLEFT", lastCenterBar, "TOPLEFT", 0, spacing + 2)
+            end
+
+            local petBar = PetActionBar or PetActionBarFrame
+            if petBar and petBar.IsShown and petBar:IsShown() and lastCenterBar then
+                SaveOrigFrameLayout(petBar)
+                petBar:SetScale(scale * 0.92)
+                petBar:ClearAllPoints()
+                petBar:SetPoint("BOTTOMRIGHT", lastCenterBar, "TOPRIGHT", 0, spacing + 2)
+            end
+
+            if MultiBarRight and MultiBarRight.IsShown and MultiBarRight:IsShown() then
+                SaveOrigFrameLayout(MultiBarRight)
+                MultiBarRight:SetScale(scale)
+                MultiBarRight:ClearAllPoints()
+                MultiBarRight:SetPoint("RIGHT", UIParent, "RIGHT", -6, 0)
+            end
+
+            if MultiBarLeft and MultiBarLeft.IsShown and MultiBarLeft:IsShown() then
+                SaveOrigFrameLayout(MultiBarLeft)
+                MultiBarLeft:SetScale(scale)
+                MultiBarLeft:ClearAllPoints()
+                if MultiBarRight and MultiBarRight.IsShown and MultiBarRight:IsShown() then
+                    MultiBarLeft:SetPoint("RIGHT", MultiBarRight, "LEFT", -spacing, 0)
+                else
+                    MultiBarLeft:SetPoint("RIGHT", UIParent, "RIGHT", -6, 0)
+                end
+            end
+
+            if curCfg.tuckMicroAndBags ~= false then
+                local micro = MicroMenuContainer or MicroMenu
+                local bags = BagsBar or MainMenuBarBackpackButton
+                local microScale = 0.78
+                local cornerY = bottomBarEnabled and (bottomBarTop + 6) or 8
+                local scaledCornerY = math.floor(cornerY / microScale + 0.5)
+
+                if micro and micro.SetScale and micro.ClearAllPoints and micro.SetPoint then
+                    SaveOrigFrameLayout(micro)
+                    micro:SetScale(microScale)
+                    micro:ClearAllPoints()
+                    micro:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -6, scaledCornerY)
+                end
+                if bags and bags.SetScale and bags.ClearAllPoints and bags.SetPoint then
+                    SaveOrigFrameLayout(bags)
+                    bags:SetScale(microScale)
+                    bags:ClearAllPoints()
+                    if micro and micro.IsShown and micro:IsShown() then
+                        bags:SetPoint("BOTTOMRIGHT", micro, "TOPRIGHT", 0, 3)
+                    else
+                        bags:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -6, scaledCornerY)
+                    end
+                end
+            end
+
+            AB:UpdateMicroBagsFade()
+        end)
+        applyingLayout = false
+        if not ok then
+            ns.LogError("ActionBars", "ApplyLayout", err)
+        end
+    end)
 end
 
 -- Quick Hover-Bind Mode
@@ -270,45 +844,154 @@ function AB:ToggleKeybindMode(force)
     end
 end
 
+local function SchedulePostApply(includeFullApply)
+    if includeFullApply then
+        pendingFullApply = true
+        AB:Apply()
+    else
+        AB:ApplyLayout()
+    end
+    if C_Timer and C_Timer.After and not layoutTimerPending then
+        layoutTimerPending = true
+        C_Timer.After(0.15, function()
+            layoutTimerPending = false
+            local full = pendingFullApply
+            pendingFullApply = false
+            if not ns:IsModuleEnabled("ActionBars") then return end
+            if full then
+                AB:Apply()
+            else
+                AB:ApplyLayout()
+            end
+        end)
+    end
+end
+
 function AB:Init()
     ns:On("COMBAT_STATE", function(inCombat)
         if inCombat and keybindActive then
             AB:ToggleKeybindMode(false)
         end
-        AB:UpdateBarFade()
+        AB:UpdateBarFade(inCombat)
+    end)
+    ns:On("MODULE_TOGGLED", function(id)
+        if (id == "XPBar" or id == "DataBars") and ns:IsModuleEnabled("ActionBars") then
+            AB:Apply()
+        end
     end)
 end
 
 function AB:Enable()
+    if not editModeHooked and EditModeManagerFrame and EditModeManagerFrame.HookScript then
+        editModeHooked = true
+        pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function()
+            if ns:IsModuleEnabled("ActionBars") then
+                SchedulePostApply(false)
+            end
+        end)
+    end
+    if eventsRegistered then return end
+    eventsRegistered = true
+
     ns:RegisterEvent("UPDATE_BINDINGS", function()
         if ns:IsModuleEnabled("ActionBars") then AB:Apply() end
     end)
+    ns:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        if ns:IsModuleEnabled("ActionBars") then SchedulePostApply(true) end
+    end)
+    ns:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", function()
+        if ns:IsModuleEnabled("ActionBars") then SchedulePostApply(false) end
+    end)
+    local layoutEvents = {
+        "UPDATE_BONUS_ACTIONBAR",
+        "ACTIONBAR_SHOWGRID",
+        "ACTIONBAR_HIDEGRID",
+        "PET_BAR_UPDATE",
+        "UPDATE_SHAPESHIFT_FORMS",
+    }
+    for i = 1, #layoutEvents do
+        ns:RegisterEvent(layoutEvents[i], function()
+            if ns:IsModuleEnabled("ActionBars") then AB:ApplyLayout() end
+        end)
+    end
 end
 
 function AB:Disable()
     if keybindActive then self:ToggleKeybindMode(false) end
     SetGryphonsHidden(false)
+    SetBlizzardXPHidden(false)
+    for btn in pairs(skinnedButtons) do
+        RestoreActionButton(btn)
+    end
+    if next(savedOrigLayout) ~= nil then
+        RestoreOptimizedLayouts()
+    end
     for _, spec in ipairs(BAR_PREFIXES) do
-        local bar = _G[spec.barName]
+        local bar = _G[spec.barName] or (spec.fallbackBarName and _G[spec.fallbackBarName])
         if bar and bar.SetAlpha then bar:SetAlpha(1) end
     end
+    local micro = MicroMenuContainer or MicroMenu
+    if micro and micro.SetAlpha then micro:SetAlpha(1) end
+    local bags = BagsBar or MainMenuBarBackpackButton
+    if bags and bags.SetAlpha then bags:SetAlpha(1) end
 end
 
 function AB:Apply()
     local cfg = ns.db and ns.db.actionBars
     if not cfg then return end
-    if cfg.skinBlizzardBars then
-        for _, spec in ipairs(BAR_PREFIXES) do
+    if not editModeHooked and EditModeManagerFrame and EditModeManagerFrame.HookScript then
+        editModeHooked = true
+        pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function()
+            if ns:IsModuleEnabled("ActionBars") then
+                SchedulePostApply(false)
+            end
+        end)
+    end
+    for _, spec in ipairs(BAR_PREFIXES) do
+        local bar = _G[spec.barName] or (spec.fallbackBarName and _G[spec.fallbackBarName])
+        if bar then
+            EnsureBarHooks(bar)
+            local list = barButtonMap[bar]
+            if not list then
+                list = {}
+                barButtonMap[bar] = list
+            elseif type(wipe) == "function" then
+                wipe(list)
+            else
+                for k in pairs(list) do list[k] = nil end
+            end
             for i = 1, spec.count do
                 local btn = _G[spec.prefix .. i]
                 if btn then
-                    SkinActionButton(btn, spec.bindPrefix .. i)
+                    list[#list + 1] = btn
+                    EnsureButtonHoverHook(btn, spec.bindPrefix .. i)
+                    if cfg.skinBlizzardBars then
+                        SkinActionButton(btn, spec.bindPrefix .. i)
+                    elseif skinnedButtons[btn] then
+                        RestoreActionButton(btn)
+                    end
+                end
+            end
+        else
+            for i = 1, spec.count do
+                local btn = _G[spec.prefix .. i]
+                if btn then
+                    EnsureButtonHoverHook(btn, spec.bindPrefix .. i)
+                    if cfg.skinBlizzardBars then
+                        SkinActionButton(btn, spec.bindPrefix .. i)
+                    elseif skinnedButtons[btn] then
+                        RestoreActionButton(btn)
+                    end
                 end
             end
         end
     end
     SetGryphonsHidden(cfg.hideGryphons and true or false)
+    local shouldHideXP = (cfg.hideBlizzardXP ~= false) and (ns:IsModuleEnabled("XPBar") or ns:IsModuleEnabled("DataBars"))
+    SetBlizzardXPHidden(shouldHideXP)
+    self:ApplyLayout()
     self:UpdateBarFade()
+    self:UpdateMicroBagsFade()
 end
 
 ns:RegisterModule("ActionBars", {

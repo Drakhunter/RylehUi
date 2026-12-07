@@ -57,6 +57,7 @@ ns.Defaults = {
         snapEnabled = true,
         snapThreshold = 10,
         lovecraftFlavor = false,
+        suiteSkinning = true,
     },
     movers = {
         PlayerFrame = { point = "CENTER", relPoint = "CENTER", x = -230, y = -165, scale = 1.0, anchorTo = "UIParent" },
@@ -64,7 +65,7 @@ ns.Defaults = {
         TargetTargetFrame = { point = "CENTER", relPoint = "CENTER", x = 395, y = -165, scale = 1.0, anchorTo = "UIParent" },
         PetFrame = { point = "CENTER", relPoint = "CENTER", x = -395, y = -165, scale = 1.0, anchorTo = "UIParent" },
         FocusFrame = { point = "CENTER", relPoint = "CENTER", x = -395, y = -65, scale = 1.0, anchorTo = "UIParent" },
-        PlayerCastBar = { point = "CENTER", relPoint = "CENTER", x = 0, y = -225, scale = 1.0, anchorTo = "UIParent" },
+        PlayerCastBar = { point = "CENTER", relPoint = "CENTER", x = 0, y = -206, scale = 1.0, anchorTo = "UIParent" },
         TargetCastBar = { point = "CENTER", relPoint = "CENTER", x = 0, y = -110, scale = 1.0, anchorTo = "UIParent" },
         FocusCastBar = { point = "CENTER", relPoint = "CENTER", x = -395, y = -105, scale = 1.0, anchorTo = "UIParent" },
         Minimap = { point = "TOPRIGHT", relPoint = "TOPRIGHT", x = -14, y = -34, scale = 1.0, anchorTo = "UIParent" },
@@ -83,6 +84,7 @@ ns.Defaults = {
         showClassResources = true,
         showThreatGlow = true,
         showCombatEye = true,
+        combatEyeOnlyPlayerTarget = true,
         showPetHappiness = true,
         fadeMode = "always", -- always, combat, target, mouseover
         fadeAlpha = 0.35,
@@ -96,8 +98,12 @@ ns.Defaults = {
     },
     castBars = {
         hideBlizzardPlayerCast = true,
+        hideBlizzardTargetCast = true,
+        hideBlizzardFocusCast = true,
         showIcon = true,
         showTimer = true,
+        showSpark = true,
+        showUninterruptibleShield = true,
         showLatency = true,
         player = { enabled = true, width = 260, height = 22 },
         target = { enabled = true, width = 240, height = 20 },
@@ -106,6 +112,12 @@ ns.Defaults = {
     actionBars = {
         skinBlizzardBars = true,
         hideGryphons = true,
+        hideBlizzardXP = true,
+        optimizeLayout = true,
+        tuckMicroAndBags = true,
+        fadeMicroAndBags = true,
+        barScale = 0.86,
+        barSpacing = 4,
         cleanHotkeys = true,
         showMacroNames = false,
         fadeOutOfCombat = false,
@@ -115,6 +127,9 @@ ns.Defaults = {
     minimap = {
         shape = "square", -- square, circle
         size = 168,
+        hideBlizzardChrome = true,
+        showTrackingIcon = true,
+        showMailIcon = true,
         showHeader = true,
         showCoords = true,
         showClock = true,

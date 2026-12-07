@@ -36,12 +36,17 @@ local function IsShiftPaused()
     return IsShiftKeyDown and IsShiftKeyDown() and true or false
 end
 
+local function IsOwnedElsewhere(featureId)
+    local S = ns.Suite or _G.ForeverSuite
+    return (S and type(S.IsFeatureOwnedByOther) == "function" and S:IsFeatureOwnedByOther(featureId, "RlyehUI")) and true or false
+end
+
 -- 1 & 2: Auto-Sell Gray Junk & Auto-Repair
 local function HandleMerchant()
     local cfg = ns.db and ns.db.qol
     if not (cfg and ns:IsModuleEnabled("QoL")) then return end
 
-    if cfg.autoSellJunk and C_Container and C_Container.GetContainerNumSlots then
+    if cfg.autoSellJunk and not IsOwnedElsewhere("merchant.autoSellGreys") and C_Container and C_Container.GetContainerNumSlots then
         local totalEarned = 0
         local soldCount = 0
         for bag = 0, 4 do
@@ -65,7 +70,7 @@ local function HandleMerchant()
         end
     end
 
-    if cfg.autoRepair and CanMerchantRepair and CanMerchantRepair() and GetRepairAllCost and RepairAllItems then
+    if cfg.autoRepair and not IsOwnedElsewhere("merchant.autoRepair") and CanMerchantRepair and CanMerchantRepair() and GetRepairAllCost and RepairAllItems then
         local cost, canRepair = GetRepairAllCost()
         cost = ns.SafeNumber(cost, 0)
         if canRepair and cost > 0 then
@@ -88,6 +93,10 @@ local function HandleMerchant()
                 end
             end
             ns:Print(string.format("Repaired gear%s for %s.", usedGuild and " (Guild Funds)" or "", ns.FormatMoney(cost)))
+            local S = ns.Suite or _G.ForeverSuite
+            if S and type(S.Emit) == "function" then
+                S:Emit("REPAIR_EXECUTED", { source = "RlyehUI", cost = cost, usedGuild = usedGuild, guildBank = usedGuild })
+            end
         end
     end
 end
@@ -96,6 +105,7 @@ end
 local function HandleLoot()
     local cfg = ns.db and ns.db.qol
     if not (cfg and cfg.fastLoot and ns:IsModuleEnabled("QoL")) then return end
+    if IsOwnedElsewhere("loot.fasterAutoLoot") then return end
     if IsShiftPaused() then return end
     if GetNumLootItems and LootSlot then
         local count = GetNumLootItems() or 0
@@ -109,15 +119,38 @@ end
 local function HandleQuestEvent(event)
     local cfg = ns.db and ns.db.qol
     if not (cfg and cfg.autoQuest and ns:IsModuleEnabled("QoL")) then return end
+    if IsOwnedElsewhere("quest.autoAutomation") then return end
     if IsShiftPaused() then return end
+    local S = ns.Suite or _G.ForeverSuite
     if event == "QUEST_DETAIL" and AcceptQuest then
-        pcall(AcceptQuest)
+        local ctx = { source = "RlyehUI", cancel = false }
+        if S and type(S.Emit) == "function" then
+            S:Emit("BEFORE_AUTO_QUEST_DETAIL", ctx)
+            if not ctx.cancel then
+                S:Emit("BEFORE_AUTO_QUEST_ACCEPT", ctx)
+            end
+        end
+        if not ctx.cancel then
+            pcall(AcceptQuest)
+        end
     elseif event == "QUEST_PROGRESS" and IsQuestCompletable and IsQuestCompletable() and CompleteQuest then
-        pcall(CompleteQuest)
+        local ctx = { source = "RlyehUI", cancel = false }
+        if S and type(S.Emit) == "function" then
+            S:Emit("BEFORE_AUTO_QUEST_PROGRESS", ctx)
+        end
+        if not ctx.cancel then
+            pcall(CompleteQuest)
+        end
     elseif event == "QUEST_COMPLETE" and GetQuestReward then
         local choices = GetNumQuestChoices and GetNumQuestChoices() or 0
         if choices <= 1 then
-            pcall(GetQuestReward, choices == 1 and 1 or nil)
+            local ctx = { source = "RlyehUI", cancel = false }
+            if S and type(S.Emit) == "function" then
+                S:Emit("BEFORE_AUTO_QUEST_COMPLETE", ctx)
+            end
+            if not ctx.cancel then
+                pcall(GetQuestReward, choices == 1 and 1 or nil)
+            end
         end
     end
 end
@@ -358,6 +391,7 @@ function QoL:Enable()
     end)
     ns:RegisterEvent("PARTY_INVITE_REQUEST", function(_, inviter)
         if not (ns.db and ns.db.qol and ns.db.qol.autoAcceptFriendsGuild and ns:IsModuleEnabled("QoL")) then return end
+        if IsOwnedElsewhere("social.autoAcceptGroupInvite") then return end
         local safeInv = ns.SafeString(inviter, nil)
         if not safeInv then return end
         local okAccept = false
@@ -415,6 +449,9 @@ function QoL:Disable()
     if reminderFrame then reminderFrame:Hide() end
     if trainAllBtn then trainAllBtn:Hide() end
     UpdatePaperDollOverlays()
+    if ns.SuiteHost and type(ns.SuiteHost.SyncClaims) == "function" then
+        ns.SuiteHost:SyncClaims()
+    end
 end
 
 function QoL:Apply()
@@ -434,6 +471,9 @@ function QoL:Apply()
     end
     UpdatePaperDollOverlays()
     UpdateReminder()
+    if ns.SuiteHost and type(ns.SuiteHost.SyncClaims) == "function" then
+        ns.SuiteHost:SyncClaims()
+    end
 end
 
 ns:RegisterModule("QoL", {
