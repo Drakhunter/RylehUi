@@ -1,0 +1,32 @@
+## Interface: 16001, 120100
+## Title: |cff2dd4bfR'lyeh UI|r
+## Notes: Lovecraftian modular UI suite for WoW: Forever — max customizability, QoL automation, and instant info access.
+## Author: Antigravity
+## Version: 1.0.0
+## SavedVariables: RlyehUIDB
+## SavedVariablesPerCharacter: RlyehUICharDB
+## IconTexture: Interface\AddOns\RlyehUI\Media\ElderSign.tga
+## Category: User Interface
+## AddonCompartmentFunc: RlyehUI_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: RlyehUI_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: RlyehUI_OnCompartmentLeave
+
+Core\Init.lua
+Core\Themes.lua
+Core\Defaults.lua
+Core\Profiles.lua
+Core\Skin.lua
+Core\Mover.lua
+
+Modules\UnitFrames.lua
+Modules\CastBars.lua
+Modules\ActionBars.lua
+Modules\Minimap.lua
+Modules\DataBars.lua
+Modules\InfoHub.lua
+Modules\Tooltips.lua
+Modules\Chat.lua
+Modules\XPBar.lua
+Modules\QoL.lua
+Modules\BlizzardSkin.lua
+Modules\ConfigUI.lua
