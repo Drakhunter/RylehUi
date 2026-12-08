@@ -377,7 +377,7 @@ local function ApplyBlizzardChromeAndDocking()
 
         if Minimap.SetMaskTexture then
             if cfg.shape == "circle" then
-                pcall(Minimap.SetMaskTexture, Minimap, "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask")
+                pcall(Minimap.SetMaskTexture, Minimap, ns.MediaPath("MinimapMask.tga"))
             else
                 pcall(Minimap.SetMaskTexture, Minimap, "Interface\\Buttons\\WHITE8X8")
             end
@@ -1049,12 +1049,15 @@ function MM:Init()
     overlayFrame:SetFrameLevel((mapSlot:GetFrameLevel() or 1) + 10)
     overlayFrame:EnableMouse(false)
 
-    ringTex = overlayFrame:CreateTexture(nil, "OVERLAY", nil, 6)
+    ringTex = overlayFrame:CreateTexture(nil, "OVERLAY", nil, 1)
     ringTex:SetTexture(ns.MediaPath("MinimapRing.tga"))
     ringTex:SetAllPoints(overlayFrame)
     ringTex:Hide()
 
     coordFS = overlayFrame:CreateFontString(nil, "OVERLAY")
+    if coordFS.SetDrawLayer then
+        pcall(coordFS.SetDrawLayer, coordFS, "OVERLAY", 7)
+    end
     ns.UI.SetFont(coordFS, 10, "OUTLINE")
     coordFS:SetPoint("BOTTOMLEFT", overlayFrame, "BOTTOMLEFT", 5, 4)
 
@@ -1175,26 +1178,60 @@ function MM:Apply()
     local size = cfg.size or 168
     local showHdr = (cfg.showHeader ~= false)
     local hdrH = showHdr and 24 or 0
+    local isCircle = (cfg.shape == "circle")
+    local ringOutset = isCircle and math.max(8, math.floor(size * 0.075 + 0.5)) or 0
+    local ringPad = isCircle and (ringOutset + 2) or 4
+
     container:SetFrameStrata("LOW")
-    container:SetSize(size + 8, size + hdrH + 8)
+    container:SetSize(size + ringPad * 2, size + hdrH + ringPad * 2)
     if showHdr then headerBar:Show() else headerBar:Hide() end
 
     container.mapSlot:ClearAllPoints()
-    if showHdr then
-        container.mapSlot:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 2, -2)
+    if isCircle then
+        container.mapSlot:SetSize(size, size)
+        if showHdr then
+            container.mapSlot:SetPoint("TOP", headerBar, "BOTTOM", 0, -ringPad)
+        else
+            container.mapSlot:SetPoint("TOP", container, "TOP", 0, -ringPad)
+        end
     else
-        container.mapSlot:SetPoint("TOPLEFT", container, "TOPLEFT", 4, -4)
+        if showHdr then
+            container.mapSlot:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 2, -2)
+        else
+            container.mapSlot:SetPoint("TOPLEFT", container, "TOPLEFT", 4, -4)
+        end
+        container.mapSlot:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -4, 4)
     end
-    container.mapSlot:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -4, 4)
 
     local ar, ag, ab = ns.Theme:GetColor("accent")
-    if cfg.shape == "circle" then
+    if isCircle then
         ns.SkinFrame(container, { bgKey = "bg", borderKey = "border", borderStyle = "none", ornaments = false, alpha = 0 })
+        ringTex:ClearAllPoints()
+        ringTex:SetPoint("TOPLEFT", overlayFrame, "TOPLEFT", -ringOutset, ringOutset)
+        ringTex:SetPoint("BOTTOMRIGHT", overlayFrame, "BOTTOMRIGHT", ringOutset, -ringOutset)
         ringTex:SetVertexColor(ar, ag, ab, 0.95)
         ringTex:Show()
+        if coordFS then
+            coordFS:ClearAllPoints()
+            coordFS:SetPoint("BOTTOMLEFT", overlayFrame, "BOTTOMLEFT", 0, -2)
+        end
+        if clockBtn then
+            clockBtn:ClearAllPoints()
+            clockBtn:SetPoint("BOTTOMRIGHT", overlayFrame, "BOTTOMRIGHT", 2, -2)
+        end
     else
         ns.SkinFrame(container, { bgKey = "bg", borderKey = "border", cornerSize = 18 })
+        ringTex:ClearAllPoints()
+        ringTex:SetAllPoints(overlayFrame)
         ringTex:Hide()
+        if coordFS then
+            coordFS:ClearAllPoints()
+            coordFS:SetPoint("BOTTOMLEFT", overlayFrame, "BOTTOMLEFT", 5, 4)
+        end
+        if clockBtn then
+            clockBtn:ClearAllPoints()
+            clockBtn:SetPoint("BOTTOMRIGHT", overlayFrame, "BOTTOMRIGHT", -2, 2)
+        end
     end
     ns.RestyleFrame(headerBar)
     ns.RestyleFrame(drawerFrame)
