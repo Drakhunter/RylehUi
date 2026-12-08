@@ -214,6 +214,76 @@ function UI.AttachTooltip(widget, title, desc)
     end)
 end
 
+local escapeFrames = setmetatable({}, { __mode = "k" })
+local escapeCombatRegistered = false
+
+local function SyncEscapeKeyboard(f)
+    if not f or (InCombatLockdown and InCombatLockdown()) then return end
+    if f.IsShown and f:IsShown() then
+        if f.SetPropagateKeyboardInput then pcall(f.SetPropagateKeyboardInput, f, true) end
+        if f.EnableKeyboard then pcall(f.EnableKeyboard, f, true) end
+    else
+        if f.SetPropagateKeyboardInput then pcall(f.SetPropagateKeyboardInput, f, true) end
+        if f.EnableKeyboard then pcall(f.EnableKeyboard, f, false) end
+    end
+end
+
+function UI.EnableEscapeClose(frame)
+    if not frame or escapeFrames[frame] then return end
+    escapeFrames[frame] = true
+
+    if not escapeCombatRegistered and ns and ns.On then
+        escapeCombatRegistered = true
+        ns:On("COMBAT_STATE", function(inCombat)
+            if not inCombat then
+                for f in pairs(escapeFrames) do
+                    SyncEscapeKeyboard(f)
+                end
+            end
+        end)
+    end
+
+    local function OnShowHandler(self)
+        SyncEscapeKeyboard(self)
+    end
+
+    local function OnHideHandler(self)
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0, function()
+                SyncEscapeKeyboard(self)
+            end)
+        else
+            SyncEscapeKeyboard(self)
+        end
+    end
+
+    if frame.HookScript then
+        pcall(frame.HookScript, frame, "OnShow", OnShowHandler)
+        pcall(frame.HookScript, frame, "OnHide", OnHideHandler)
+    elseif frame.SetScript then
+        frame:SetScript("OnShow", OnShowHandler)
+        frame:SetScript("OnHide", OnHideHandler)
+    end
+
+    if frame.SetScript then
+        frame:SetScript("OnKeyDown", function(self, key)
+            local inCombat = InCombatLockdown and InCombatLockdown()
+            if key == "ESCAPE" then
+                if not inCombat and self.SetPropagateKeyboardInput then
+                    pcall(self.SetPropagateKeyboardInput, self, false)
+                end
+                self:Hide()
+            else
+                if not inCombat and self.SetPropagateKeyboardInput then
+                    pcall(self.SetPropagateKeyboardInput, self, true)
+                end
+            end
+        end)
+    end
+
+    SyncEscapeKeyboard(frame)
+end
+
 -- Reusable UI Widgets
 function UI.CreateButton(parent, label, width, height, onClick)
     local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")

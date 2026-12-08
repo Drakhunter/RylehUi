@@ -15,6 +15,7 @@ local bars = {}
 local watcher = nil
 local blizzBarHooked = setmetatable({}, { __mode = "k" })
 local blizzBarSuppressed = setmetatable({}, { __mode = "k" })
+local applyingBlizzCastAlpha = false
 
 local function ClearBarTimer(b)
     if not b or not b.bar then return end
@@ -59,39 +60,28 @@ end
 
 local function SetBlizzBarSuppressed(bf, key, suppress)
     if not bf then return end
-    if not blizzBarHooked[bf] and type(hooksecurefunc) == "function" then
+    if not blizzBarHooked[bf] and type(hooksecurefunc) == "function" and type(bf.SetAlpha) == "function" then
         blizzBarHooked[bf] = true
-        if type(bf.Show) == "function" then
-            hooksecurefunc(bf, "Show", function(self)
-                if blizzBarSuppressed[self] and ns:IsModuleEnabled("CastBars") and not IsEditModeActive() then
-                    pcall(self.SetAlpha, self, 0)
-                    if not (InCombatLockdown and InCombatLockdown()) then
-                        pcall(self.Hide, self)
-                    end
-                end
-            end)
-        end
-        if type(bf.SetShown) == "function" then
-            hooksecurefunc(bf, "SetShown", function(self, shown)
-                if shown and blizzBarSuppressed[self] and ns:IsModuleEnabled("CastBars") and not IsEditModeActive() then
-                    pcall(self.SetAlpha, self, 0)
-                    if not (InCombatLockdown and InCombatLockdown()) then
-                        pcall(self.Hide, self)
-                    end
-                end
-            end)
-        end
+        hooksecurefunc(bf, "SetAlpha", function(self, alpha)
+            if applyingBlizzCastAlpha then return end
+            if not (blizzBarSuppressed[self] and ns:IsModuleEnabled("CastBars")) then return end
+            if IsEditModeActive() then return end
+            if type(alpha) == "number" and not ns.IsSecret(alpha) and alpha > 0 then
+                applyingBlizzCastAlpha = true
+                pcall(self.SetAlpha, self, 0)
+                applyingBlizzCastAlpha = false
+            end
+        end)
     end
     blizzBarSuppressed[bf] = suppress and true or false
     if suppress then
-        pcall(bf.SetAlpha, bf, 0)
-        ns.DeferCombat("CB_BlizzHide_" .. key, function()
-            if blizzBarSuppressed[bf] and not IsEditModeActive() then
-                pcall(bf.Hide, bf)
-            end
-        end)
+        applyingBlizzCastAlpha = true
+        if bf.SetAlpha then pcall(bf.SetAlpha, bf, 0) end
+        applyingBlizzCastAlpha = false
     else
-        pcall(bf.SetAlpha, bf, 1)
+        applyingBlizzCastAlpha = true
+        if bf.SetAlpha then pcall(bf.SetAlpha, bf, 1) end
+        applyingBlizzCastAlpha = false
     end
 end
 

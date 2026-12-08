@@ -39,7 +39,8 @@ local suppressedHooks = setmetatable({}, { __mode = "k" })
 local buttonBindCmd = setmetatable({}, { __mode = "k" })
 local buttonOverlays = setmetatable({}, { __mode = "k" })
 local suppressKeyByFrame = setmetatable({}, { __mode = "k" })
-local suppressWasShown = setmetatable({}, { __mode = "k" })
+local origSuppressedMouse = setmetatable({}, { __mode = "k" })
+local applyingSuppressedAlpha = false
 local stateFlags = { gryphons = false, blizzXP = false }
 local applyingLayout = false
 local eventsRegistered = false
@@ -236,56 +237,70 @@ local function SkinActionButton(btn, bindCmd)
     end
 end
 
+local function SetSuppressedMouseDisabled(target, disable)
+    if not target then return end
+    if disable then
+        if not origSuppressedMouse[target] then
+            local me, mc, mm = true, true, true
+            if target.IsMouseEnabled then
+                local ok, v = pcall(target.IsMouseEnabled, target)
+                if ok and type(v) == "boolean" then me = v end
+            end
+            if target.IsMouseClickEnabled then
+                local ok, v = pcall(target.IsMouseClickEnabled, target)
+                if ok and type(v) == "boolean" then mc = v end
+            end
+            if target.IsMouseMotionEnabled then
+                local ok, v = pcall(target.IsMouseMotionEnabled, target)
+                if ok and type(v) == "boolean" then mm = v end
+            end
+            origSuppressedMouse[target] = { mouse = me, click = mc, motion = mm }
+        end
+        if target.EnableMouse then pcall(target.EnableMouse, target, false) end
+        if target.SetMouseClickEnabled then pcall(target.SetMouseClickEnabled, target, false) end
+        if target.SetMouseMotionEnabled then pcall(target.SetMouseMotionEnabled, target, false) end
+    else
+        local orig = origSuppressedMouse[target]
+        if orig then
+            if target.EnableMouse then pcall(target.EnableMouse, target, orig.mouse) end
+            if target.SetMouseClickEnabled then pcall(target.SetMouseClickEnabled, target, orig.click) end
+            if target.SetMouseMotionEnabled then pcall(target.SetMouseMotionEnabled, target, orig.motion) end
+        end
+    end
+end
+
 local function SuppressBlizzFrame(f, hide, keyFlag)
     if not f then return end
-    if not suppressedHooks[f] and type(hooksecurefunc) == "function" then
-        if type(f.Show) == "function" then
-            hooksecurefunc(f, "Show", function(self)
-                if stateFlags[keyFlag] and suppressKeyByFrame[self] == keyFlag then
-                    if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then
-                        return
-                    end
-                    if self.SetAlpha then self:SetAlpha(0) end
-                    if not (InCombatLockdown and InCombatLockdown()) and self.Hide then
-                        self:Hide()
-                    end
-                end
-            end)
-        end
-        if type(f.SetShown) == "function" then
-            hooksecurefunc(f, "SetShown", function(self, shown)
-                if shown and stateFlags[keyFlag] and suppressKeyByFrame[self] == keyFlag then
-                    if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then
-                        return
-                    end
-                    if self.SetAlpha then self:SetAlpha(0) end
-                    if not (InCombatLockdown and InCombatLockdown()) and self.Hide then
-                        self:Hide()
-                    end
-                end
-            end)
-        end
+    if not suppressedHooks[f] and type(hooksecurefunc) == "function" and type(f.SetAlpha) == "function" then
         suppressedHooks[f] = true
+        hooksecurefunc(f, "SetAlpha", function(self, alpha)
+            if applyingSuppressedAlpha then return end
+            local activeFlag = suppressKeyByFrame[self]
+            if not activeFlag or not stateFlags[activeFlag] then return end
+            if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then
+                return
+            end
+            if type(alpha) == "number" and not ns.IsSecret(alpha) and alpha > 0 then
+                applyingSuppressedAlpha = true
+                pcall(self.SetAlpha, self, 0)
+                applyingSuppressedAlpha = false
+            end
+        end)
     end
 
     if hide then
-        if suppressKeyByFrame[f] ~= keyFlag then
-            suppressWasShown[f] = (f.IsShown and f:IsShown()) and true or false
-        end
         suppressKeyByFrame[f] = keyFlag
-        if f.SetAlpha then f:SetAlpha(0) end
-        if not (InCombatLockdown and InCombatLockdown()) and f.Hide then
-            f:Hide()
-        end
+        applyingSuppressedAlpha = true
+        if f.SetAlpha then pcall(f.SetAlpha, f, 0) end
+        applyingSuppressedAlpha = false
+        SetSuppressedMouseDisabled(f, true)
     else
         if suppressKeyByFrame[f] == keyFlag then
-            local wasShown = suppressWasShown[f]
             suppressKeyByFrame[f] = nil
-            suppressWasShown[f] = nil
-            if f.SetAlpha then f:SetAlpha(1) end
-            if not (InCombatLockdown and InCombatLockdown()) and wasShown and f.Show then
-                f:Show()
-            end
+            applyingSuppressedAlpha = true
+            if f.SetAlpha then pcall(f.SetAlpha, f, 1) end
+            applyingSuppressedAlpha = false
+            SetSuppressedMouseDisabled(f, false)
         end
     end
 end
@@ -336,6 +351,10 @@ local function SetBlizzardXPHidden(hide)
         Add(ReputationWatchBar)
         for i = 1, #targets do
             SuppressBlizzFrame(targets[i], h, "blizzXP")
+        end
+        if StatusTrackingBarManager then
+            SetSuppressedMouseDisabled(StatusTrackingBarManager.MainStatusTrackingBarContainer, h)
+            SetSuppressedMouseDisabled(StatusTrackingBarManager.SecondaryStatusTrackingBarContainer, h)
         end
     end)
 end
@@ -499,6 +518,24 @@ local function EnsureBarLayoutHooks(bar)
     end)
 end
 
+local function SafeSetScale(f, s)
+    if not f or not s then return end
+    local fn = f.SetScaleBase or f.SetScale
+    if fn then pcall(fn, f, s) end
+end
+
+local function SafeClearAllPoints(f)
+    if not f then return end
+    local fn = f.ClearAllPointsBase or f.ClearAllPoints
+    if fn then pcall(fn, f) end
+end
+
+local function SafeSetPoint(f, ...)
+    if not f then return end
+    local fn = f.SetPointBase or f.SetPoint
+    if fn then pcall(fn, f, ...) end
+end
+
 local function SaveOrigFrameLayout(f)
     if not f or savedOrigLayout[f] then return end
     local pts = {}
@@ -528,12 +565,12 @@ local function RestoreOptimizedLayouts()
         pcall(function()
             for f, orig in pairs(savedOrigLayout) do
                 if f then
-                    if f.SetScale and orig.scale then pcall(f.SetScale, f, orig.scale) end
-                    if f.ClearAllPoints and f.SetPoint and orig.points and #orig.points > 0 then
-                        pcall(f.ClearAllPoints, f)
+                    if orig.scale then SafeSetScale(f, orig.scale) end
+                    if orig.points and #orig.points > 0 then
+                        SafeClearAllPoints(f)
                         for i = 1, #orig.points do
                             local p = orig.points[i]
-                            pcall(f.SetPoint, f, p[1], p[2], p[3], p[4], p[5])
+                            SafeSetPoint(f, p[1], p[2], p[3], p[4], p[5])
                         end
                     end
                 end
@@ -620,34 +657,34 @@ function AB:ApplyLayout()
 
             local mainBar = MainActionBar or MainMenuBar
             local lastCenterBar = nil
-            if mainBar and mainBar.SetScale and mainBar.ClearAllPoints and mainBar.SetPoint then
+            if mainBar and (mainBar.SetScaleBase or mainBar.SetScale) and (mainBar.ClearAllPointsBase or mainBar.ClearAllPoints) and (mainBar.SetPointBase or mainBar.SetPoint) then
                 SaveOrigFrameLayout(mainBar)
-                mainBar:SetScale(scale)
-                mainBar:ClearAllPoints()
-                mainBar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
+                SafeSetScale(mainBar, scale)
+                SafeClearAllPoints(mainBar)
+                SafeSetPoint(mainBar, "BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
                 lastCenterBar = mainBar
             end
 
             if MultiBarBottomLeft and MultiBarBottomLeft.IsShown and MultiBarBottomLeft:IsShown() then
                 SaveOrigFrameLayout(MultiBarBottomLeft)
-                MultiBarBottomLeft:SetScale(scale)
-                MultiBarBottomLeft:ClearAllPoints()
+                SafeSetScale(MultiBarBottomLeft, scale)
+                SafeClearAllPoints(MultiBarBottomLeft)
                 if lastCenterBar then
-                    MultiBarBottomLeft:SetPoint("BOTTOM", lastCenterBar, "TOP", 0, spacing)
+                    SafeSetPoint(MultiBarBottomLeft, "BOTTOM", lastCenterBar, "TOP", 0, spacing)
                 else
-                    MultiBarBottomLeft:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
+                    SafeSetPoint(MultiBarBottomLeft, "BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
                 end
                 lastCenterBar = MultiBarBottomLeft
             end
 
             if MultiBarBottomRight and MultiBarBottomRight.IsShown and MultiBarBottomRight:IsShown() then
                 SaveOrigFrameLayout(MultiBarBottomRight)
-                MultiBarBottomRight:SetScale(scale)
-                MultiBarBottomRight:ClearAllPoints()
+                SafeSetScale(MultiBarBottomRight, scale)
+                SafeClearAllPoints(MultiBarBottomRight)
                 if lastCenterBar then
-                    MultiBarBottomRight:SetPoint("BOTTOM", lastCenterBar, "TOP", 0, spacing)
+                    SafeSetPoint(MultiBarBottomRight, "BOTTOM", lastCenterBar, "TOP", 0, spacing)
                 else
-                    MultiBarBottomRight:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
+                    SafeSetPoint(MultiBarBottomRight, "BOTTOM", UIParent, "BOTTOM", 0, math.floor(bottomY / scale + 0.5))
                 end
                 lastCenterBar = MultiBarBottomRight
             end
@@ -655,34 +692,34 @@ function AB:ApplyLayout()
             local stanceBar = StanceBar or StanceBarFrame
             if stanceBar and stanceBar.IsShown and stanceBar:IsShown() and lastCenterBar then
                 SaveOrigFrameLayout(stanceBar)
-                stanceBar:SetScale(scale * 0.92)
-                stanceBar:ClearAllPoints()
-                stanceBar:SetPoint("BOTTOMLEFT", lastCenterBar, "TOPLEFT", 0, spacing + 2)
+                SafeSetScale(stanceBar, scale * 0.92)
+                SafeClearAllPoints(stanceBar)
+                SafeSetPoint(stanceBar, "BOTTOMLEFT", lastCenterBar, "TOPLEFT", 0, spacing + 2)
             end
 
             local petBar = PetActionBar or PetActionBarFrame
             if petBar and petBar.IsShown and petBar:IsShown() and lastCenterBar then
                 SaveOrigFrameLayout(petBar)
-                petBar:SetScale(scale * 0.92)
-                petBar:ClearAllPoints()
-                petBar:SetPoint("BOTTOMRIGHT", lastCenterBar, "TOPRIGHT", 0, spacing + 2)
+                SafeSetScale(petBar, scale * 0.92)
+                SafeClearAllPoints(petBar)
+                SafeSetPoint(petBar, "BOTTOMRIGHT", lastCenterBar, "TOPRIGHT", 0, spacing + 2)
             end
 
             if MultiBarRight and MultiBarRight.IsShown and MultiBarRight:IsShown() then
                 SaveOrigFrameLayout(MultiBarRight)
-                MultiBarRight:SetScale(scale)
-                MultiBarRight:ClearAllPoints()
-                MultiBarRight:SetPoint("RIGHT", UIParent, "RIGHT", -6, 0)
+                SafeSetScale(MultiBarRight, scale)
+                SafeClearAllPoints(MultiBarRight)
+                SafeSetPoint(MultiBarRight, "RIGHT", UIParent, "RIGHT", -6, 0)
             end
 
             if MultiBarLeft and MultiBarLeft.IsShown and MultiBarLeft:IsShown() then
                 SaveOrigFrameLayout(MultiBarLeft)
-                MultiBarLeft:SetScale(scale)
-                MultiBarLeft:ClearAllPoints()
+                SafeSetScale(MultiBarLeft, scale)
+                SafeClearAllPoints(MultiBarLeft)
                 if MultiBarRight and MultiBarRight.IsShown and MultiBarRight:IsShown() then
-                    MultiBarLeft:SetPoint("RIGHT", MultiBarRight, "LEFT", -spacing, 0)
+                    SafeSetPoint(MultiBarLeft, "RIGHT", MultiBarRight, "LEFT", -spacing, 0)
                 else
-                    MultiBarLeft:SetPoint("RIGHT", UIParent, "RIGHT", -6, 0)
+                    SafeSetPoint(MultiBarLeft, "RIGHT", UIParent, "RIGHT", -6, 0)
                 end
             end
 
@@ -693,20 +730,20 @@ function AB:ApplyLayout()
                 local cornerY = bottomBarEnabled and (bottomBarTop + 6) or 8
                 local scaledCornerY = math.floor(cornerY / microScale + 0.5)
 
-                if micro and micro.SetScale and micro.ClearAllPoints and micro.SetPoint then
+                if micro and (micro.SetScaleBase or micro.SetScale) and (micro.ClearAllPointsBase or micro.ClearAllPoints) and (micro.SetPointBase or micro.SetPoint) then
                     SaveOrigFrameLayout(micro)
-                    micro:SetScale(microScale)
-                    micro:ClearAllPoints()
-                    micro:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -6, scaledCornerY)
+                    SafeSetScale(micro, microScale)
+                    SafeClearAllPoints(micro)
+                    SafeSetPoint(micro, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -6, scaledCornerY)
                 end
-                if bags and bags.SetScale and bags.ClearAllPoints and bags.SetPoint then
+                if bags and (bags.SetScaleBase or bags.SetScale) and (bags.ClearAllPointsBase or bags.ClearAllPoints) and (bags.SetPointBase or bags.SetPoint) then
                     SaveOrigFrameLayout(bags)
-                    bags:SetScale(microScale)
-                    bags:ClearAllPoints()
+                    SafeSetScale(bags, microScale)
+                    SafeClearAllPoints(bags)
                     if micro and micro.IsShown and micro:IsShown() then
-                        bags:SetPoint("BOTTOMRIGHT", micro, "TOPRIGHT", 0, 3)
+                        SafeSetPoint(bags, "BOTTOMRIGHT", micro, "TOPRIGHT", 0, 3)
                     else
-                        bags:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -6, scaledCornerY)
+                        SafeSetPoint(bags, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -6, scaledCornerY)
                     end
                 end
             end
