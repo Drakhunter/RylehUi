@@ -30,9 +30,7 @@ local function EnsureCopyWindow()
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     ns.SkinFrame(f, { bgKey = "bg", borderKey = "border", cornerSize = 20 })
-    if UISpecialFrames then
-        table.insert(UISpecialFrames, "RlyehUI_ChatCopyFrame")
-    end
+    ns.UI.EnableEscapeClose(f)
 
     local title = f:CreateFontString(nil, "OVERLAY")
     ns.UI.SetFont(title, 13, "OUTLINE")

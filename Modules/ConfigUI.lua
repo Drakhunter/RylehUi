@@ -925,9 +925,7 @@ local function EnsureGrimoireFrame()
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     ns.SkinFrame(f, { bgKey = "bg", borderKey = "border", cornerSize = 28 })
-    if UISpecialFrames then
-        table.insert(UISpecialFrames, "RlyehUI_Grimoire")
-    end
+    ns.UI.EnableEscapeClose(f)
 
     local sigil = f:CreateTexture(nil, "ARTWORK")
     sigil:SetTexture(ns.MediaPath("ElderSign.tga"))

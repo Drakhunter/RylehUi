@@ -173,7 +173,7 @@ DB.RUNES = {
             tt:AddDoubleLine("Gray Junk Value:", ns.FormatMoney(junk), 0.7, 0.75, 0.8, 1, 1, 1)
             tt:AddLine("Click: Toggle All Bags", 0.6, 0.7, 0.75)
         end,
-        onClick = function() if ToggleAllBags then pcall(ToggleAllBags) end end,
+        secureClick = { LeftButton = "MainMenuBarBackpackButton" },
     },
     durability = {
         label = "Armor Durability",
@@ -190,7 +190,7 @@ DB.RUNES = {
             tt:AddDoubleLine("Tracked Slots:", tostring(count), 0.7, 0.75, 0.8, 1, 1, 1)
             tt:AddLine("Click: Open Character Panel", 0.6, 0.7, 0.75)
         end,
-        onClick = function() if ToggleCharacter then pcall(ToggleCharacter, "PaperDollFrame") end end,
+        secureClick = { LeftButton = "CharacterMicroButton" },
     },
     xprep = {
         label = "XP / Reputation",
@@ -329,10 +329,7 @@ DB.RUNES = {
             tt:AddLine("Left-Click: Toggle Friends", 0.6, 0.7, 0.75)
             tt:AddLine("Right-Click: Toggle Guild", 0.6, 0.7, 0.75)
         end,
-        onClick = function(_, btn)
-            if btn == "RightButton" and ToggleGuildFrame then pcall(ToggleGuildFrame)
-            elseif ToggleFriendsFrame then pcall(ToggleFriendsFrame, 1) end
-        end,
+        secureClick = { LeftButton = "QuickJoinToastButton", RightButton = "GuildMicroButton" },
     },
     professions = {
         label = "Professions",
@@ -363,10 +360,7 @@ DB.RUNES = {
             end
             tt:AddLine("Click: Open Professions / Spellbook", 0.6, 0.7, 0.75)
         end,
-        onClick = function()
-            if ToggleProfessionsBook then pcall(ToggleProfessionsBook)
-            elseif ToggleSpellBook then pcall(ToggleSpellBook, "professions") end
-        end,
+        secureClick = { LeftButton = "ProfessionMicroButton" },
     },
     mail = {
         label = "Mail Status",
@@ -550,85 +544,150 @@ local function BuildDataBar(name, moverId, label)
     return bar
 end
 
-local function LayoutAndRefreshBar(bar, cfg)
-    if not bar or not cfg then return end
-    if not cfg.enabled or not ns:IsModuleEnabled("DataBars") then
-        bar:Hide()
-        return
-    end
-    bar:Show()
-    ns.RestyleFrame(bar)
-    local h = cfg.height or 22
-    local w = (cfg.width and cfg.width > 0) and cfg.width or ((UIParent and UIParent:GetWidth()) or 1400) - 8
-    bar:SetSize(w, h)
-    bar:SetAlpha(cfg.opacity or 0.92)
+local SECURE_MOUSE_BUTTONS = {
+    { mouse = "LeftButton", suffix = "1" },
+    { mouse = "RightButton", suffix = "2" },
+}
 
-    local count = ns.Clamp(cfg.slotCount or 7, 3, 9)
-    local slotW = math.floor(w / count)
-    local slots = cfg.slots or {}
-
-    for _, btn in ipairs(bar.buttons) do
-        btn:Hide()
-    end
-
-    for i = 1, count do
-        local btn = bar.buttons[i]
-        if not btn then
-            btn = CreateFrame("Button", nil, bar)
-            btn:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
-            btn.txt = btn:CreateFontString(nil, "OVERLAY")
-            ns.UI.SetFont(btn.txt, 11, "OUTLINE")
-            btn.txt:SetPoint("CENTER", 0, 0)
-            btn.sep = btn:CreateTexture(nil, "ARTWORK")
-            btn.sep:SetTexture("Interface\\Buttons\\WHITE8X8")
-            btn.sep:SetPoint("TOPRIGHT", 0, -4)
-            btn.sep:SetPoint("BOTTOMRIGHT", 0, 4)
-            btn.sep:SetWidth(1)
-            btn:SetScript("OnEnter", function(self)
-                local rune = DB.RUNES[self._runeId]
-                if rune and rune.tooltip and GameTooltip then
-                    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-                    GameTooltip:ClearLines()
-                    ns.SafeCall("DataBarTip", self._runeId, rune.tooltip, GameTooltip)
-                    GameTooltip:Show()
-                end
-            end)
-            btn:SetScript("OnLeave", function()
-                if GameTooltip then GameTooltip:Hide() end
-            end)
-            btn:SetScript("OnClick", function(self, mouseBtn)
-                local rune = DB.RUNES[self._runeId]
-                if rune and rune.onClick then
-                    ns.SafeCall("DataBarClick", self._runeId, rune.onClick, self, mouseBtn)
-                end
-            end)
-            bar.buttons[i] = btn
-        end
-        btn._runeId = slots[i] or DB.RUNE_ORDER[((i - 1) % #DB.RUNE_ORDER) + 1]
-        btn:ClearAllPoints()
-        btn:SetPoint("TOPLEFT", bar, "TOPLEFT", (i - 1) * slotW, 0)
-        btn:SetSize(slotW, h)
-        local br, bg, bb = ns.Theme:GetColor("borderMuted")
-        btn.sep:SetVertexColor(br, bg, bb, 0.7)
-        if i == count then btn.sep:Hide() else btn.sep:Show() end
-        local rune = DB.RUNES[btn._runeId]
-        if rune and rune.text then
-            local ok, txt = pcall(rune.text)
-            btn.txt:SetText(ok and txt or "--")
+local function ApplyRuneSecureAttributes(btn, rune)
+    if not btn or not btn.SetAttribute then return end
+    for i = 1, #SECURE_MOUSE_BUTTONS do
+        local entry = SECURE_MOUSE_BUTTONS[i]
+        local targetName = rune and rune.secureClick and rune.secureClick[entry.mouse]
+        local target = targetName and _G[targetName]
+        if target then
+            btn:SetAttribute("type" .. entry.suffix, "click")
+            btn:SetAttribute("clickbutton" .. entry.suffix, target)
         else
-            btn.txt:SetText("--")
+            btn:SetAttribute("type" .. entry.suffix, nil)
+            btn:SetAttribute("clickbutton" .. entry.suffix, nil)
         end
-        ns.UI.SetFont(btn.txt, 11, "OUTLINE")
-        btn:Show()
     end
+end
+
+local function RefreshBarTexts(bar, cfg)
+    if not bar or not cfg or not cfg.enabled or not ns:IsModuleEnabled("DataBars") then return end
+    if bar.IsShown and not bar:IsShown() then return end
+    local activeCount = bar._activeCount or 0
+    for i = 1, activeCount do
+        local btn = bar.buttons and bar.buttons[i]
+        if btn and btn.txt then
+            local rune = DB.RUNES[btn._runeId]
+            if rune and rune.text then
+                local ok, txt = pcall(rune.text)
+                btn.txt:SetText(ok and txt or "--")
+            else
+                btn.txt:SetText("--")
+            end
+        end
+    end
+end
+
+local function LayoutBar(bar, cfg, deferKey)
+    if not bar then return end
+    ns.DeferCombat(deferKey, function()
+        if not bar then return end
+        local curCfg = (ns.db and ns.db.dataBars and (bar == topBar and ns.db.dataBars.topBar or ns.db.dataBars.bottomBar)) or cfg
+        if not curCfg or not curCfg.enabled or not ns:IsModuleEnabled("DataBars") then
+            bar:Hide()
+            return
+        end
+        bar:Show()
+        ns.RestyleFrame(bar)
+        local h = curCfg.height or 22
+        local w = (curCfg.width and curCfg.width > 0) and curCfg.width or ((UIParent and UIParent:GetWidth()) or 1400) - 8
+        bar:SetSize(w, h)
+        bar:SetAlpha(curCfg.opacity or 0.92)
+
+        local count = ns.Clamp(curCfg.slotCount or 7, 3, 9)
+        local slotW = math.floor(w / count)
+        local slots = curCfg.slots or {}
+
+        for i = count + 1, #bar.buttons do
+            if bar.buttons[i] then
+                bar.buttons[i]:Hide()
+            end
+        end
+
+        for i = 1, count do
+            local btn = bar.buttons[i]
+            if not btn then
+                btn = CreateFrame("Button", nil, bar, "SecureActionButtonTemplate")
+                btn:RegisterForClicks("AnyUp")
+                if btn.SetAttribute then
+                    btn:SetAttribute("useOnKeyDown", false)
+                end
+                btn.txt = btn:CreateFontString(nil, "OVERLAY")
+                ns.UI.SetFont(btn.txt, 11, "OUTLINE")
+                btn.txt:SetPoint("CENTER", 0, 0)
+                btn.sep = btn:CreateTexture(nil, "ARTWORK")
+                btn.sep:SetTexture("Interface\\Buttons\\WHITE8X8")
+                btn.sep:SetPoint("TOPRIGHT", 0, -4)
+                btn.sep:SetPoint("BOTTOMRIGHT", 0, 4)
+                btn.sep:SetWidth(1)
+                btn:SetScript("OnEnter", function(self)
+                    local rune = DB.RUNES[self._runeId]
+                    if rune and rune.tooltip and GameTooltip then
+                        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                        GameTooltip:ClearLines()
+                        ns.SafeCall("DataBarTip", self._runeId, rune.tooltip, GameTooltip)
+                        GameTooltip:Show()
+                    end
+                end)
+                btn:SetScript("OnLeave", function()
+                    if GameTooltip then GameTooltip:Hide() end
+                end)
+                if btn.HookScript then
+                    btn:HookScript("PostClick", function(self, mouseBtn)
+                        local rune = DB.RUNES[self._runeId]
+                        if rune and rune.secureClick and rune.secureClick[mouseBtn] then
+                            return
+                        end
+                        if rune and rune.onClick then
+                            ns.SafeCall("DataBarClick", self._runeId, rune.onClick, self, mouseBtn)
+                        end
+                    end)
+                end
+                bar.buttons[i] = btn
+            end
+            btn._runeId = slots[i] or DB.RUNE_ORDER[((i - 1) % #DB.RUNE_ORDER) + 1]
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", bar, "TOPLEFT", (i - 1) * slotW, 0)
+            btn:SetSize(slotW, h)
+            local br, bg, bb = ns.Theme:GetColor("borderMuted")
+            btn.sep:SetVertexColor(br, bg, bb, 0.7)
+            if i == count then btn.sep:Hide() else btn.sep:Show() end
+            local rune = DB.RUNES[btn._runeId]
+            ApplyRuneSecureAttributes(btn, rune)
+            ns.UI.SetFont(btn.txt, 11, "OUTLINE")
+            btn:Show()
+        end
+
+        bar._activeCount = count
+        bar._laidOut = true
+        RefreshBarTexts(bar, curCfg)
+    end)
 end
 
 function DB:Refresh()
     if not ns:IsModuleEnabled("DataBars") then return end
     local cfg = ns.db and ns.db.dataBars
     if not cfg then return end
-    LayoutAndRefreshBar(topBar, cfg.topBar)
-    LayoutAndRefreshBar(bottomBar, cfg.bottomBar)
+    local inCombat = InCombatLockdown and InCombatLockdown()
+    if topBar then
+        if not topBar._laidOut and not inCombat then
+            LayoutBar(topBar, cfg.topBar, "DB_Layout_Top")
+        else
+            RefreshBarTexts(topBar, cfg.topBar)
+        end
+    end
+    if bottomBar then
+        if not bottomBar._laidOut and not inCombat then
+            LayoutBar(bottomBar, cfg.bottomBar, "DB_Layout_Bottom")
+        else
+            RefreshBarTexts(bottomBar, cfg.bottomBar)
+        end
+    end
 end
 
 function DB:Init()
@@ -653,13 +712,18 @@ function DB:Disable()
         ticker:Cancel()
         ticker = nil
     end
-    if topBar then topBar:Hide() end
-    if bottomBar then bottomBar:Hide() end
+    ns.DeferCombat("DB_Disable", function()
+        if topBar then topBar:Hide() end
+        if bottomBar then bottomBar:Hide() end
+    end)
 end
 
 function DB:Apply()
     RecordGold()
-    self:Refresh()
+    local cfg = ns.db and ns.db.dataBars
+    if not cfg then return end
+    LayoutBar(topBar, cfg.topBar, "DB_Layout_Top")
+    LayoutBar(bottomBar, cfg.bottomBar, "DB_Layout_Bottom")
 end
 
 ns:RegisterModule("DataBars", {

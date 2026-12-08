@@ -494,8 +494,9 @@ local function EnsureToolbar()
     btnLock:SetPoint("BOTTOMRIGHT", -14, 14)
 
     tb:SetScript("OnKeyDown", function(self, key)
+        local inCombat = InCombatLockdown and InCombatLockdown()
         if key == "ESCAPE" then
-            if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
+            if not inCombat and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
             Mover:Lock()
             return
         end
@@ -505,10 +506,10 @@ local function EnsureToolbar()
         elseif key == "UP" then NudgeSelected(0, step)
         elseif key == "DOWN" then NudgeSelected(0, -step)
         else
-            if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end
+            if not inCombat and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end
             return
         end
-        if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
+        if not inCombat and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
     end)
 
     function tb:SyncSelection()
