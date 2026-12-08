@@ -16,6 +16,10 @@ local vignetteFrame = nil
 local watcherFrame = nil
 local blizzardHidden = false
 local portraitTimers = {}
+local blizzAlphaHooked = setmetatable({}, { __mode = "k" })
+local origBlizzMouse = setmetatable({}, { __mode = "k" })
+local applyingBlizzAlpha = false
+local editModeCallbackRegistered = false
 
 local POWER_FALLBACK = {
     [0] = { 0.22, 0.65, 0.95 }, -- Mana
@@ -36,32 +40,84 @@ local function GetPowerColor(unit)
     return ns.Theme:GetColor("mana")
 end
 
+local function SetMouseDisabledSaved(target, disable)
+    if not target then return end
+    if disable then
+        if not origBlizzMouse[target] then
+            local me, mc, mm = true, true, true
+            if target.IsMouseEnabled then
+                local ok, v = pcall(target.IsMouseEnabled, target)
+                if ok and type(v) == "boolean" then me = v end
+            end
+            if target.IsMouseClickEnabled then
+                local ok, v = pcall(target.IsMouseClickEnabled, target)
+                if ok and type(v) == "boolean" then mc = v end
+            end
+            if target.IsMouseMotionEnabled then
+                local ok, v = pcall(target.IsMouseMotionEnabled, target)
+                if ok and type(v) == "boolean" then mm = v end
+            end
+            origBlizzMouse[target] = { mouse = me, click = mc, motion = mm }
+        end
+        if target.EnableMouse then pcall(target.EnableMouse, target, false) end
+        if target.SetMouseClickEnabled then pcall(target.SetMouseClickEnabled, target, false) end
+        if target.SetMouseMotionEnabled then pcall(target.SetMouseMotionEnabled, target, false) end
+    else
+        local orig = origBlizzMouse[target]
+        if orig then
+            if target.EnableMouse then pcall(target.EnableMouse, target, orig.mouse) end
+            if target.SetMouseClickEnabled then pcall(target.SetMouseClickEnabled, target, orig.click) end
+            if target.SetMouseMotionEnabled then pcall(target.SetMouseMotionEnabled, target, orig.motion) end
+        end
+    end
+end
+
+local function EnsureBlizzAlphaHook(f)
+    if not f or blizzAlphaHooked[f] or type(hooksecurefunc) ~= "function" or type(f.SetAlpha) ~= "function" then
+        return
+    end
+    blizzAlphaHooked[f] = true
+    hooksecurefunc(f, "SetAlpha", function(self, alpha)
+        if applyingBlizzAlpha or not blizzardHidden then return end
+        if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then return end
+        if type(alpha) == "number" and not ns.IsSecret(alpha) and alpha > 0 then
+            applyingBlizzAlpha = true
+            pcall(self.SetAlpha, self, 0)
+            applyingBlizzAlpha = false
+        end
+    end)
+end
+
 local function SetBlizzardFramesHidden(hide)
     local blizz = {
-        { frame = PlayerFrame, name = "PlayerFrame" },
-        { frame = TargetFrame, name = "TargetFrame" },
-        { frame = FocusFrame, name = "FocusFrame" },
-        { frame = PetFrame, name = "PetFrame" },
+        PlayerFrame,
+        TargetFrame,
+        FocusFrame,
+        PetFrame,
     }
     ns.DeferCombat("UF_BlizzHide", function()
-        for _, item in ipairs(blizz) do
-            local f = item.frame
+        blizzardHidden = hide and true or false
+        for i = 1, #blizz do
+            local f = blizz[i]
             if f then
-                if hide then
-                    if UnregisterUnitWatch then pcall(UnregisterUnitWatch, f) end
-                    pcall(function() f:Hide() end)
-                    pcall(function() f:SetAlpha(0) end)
+                if blizzardHidden then
+                    EnsureBlizzAlphaHook(f)
+                    applyingBlizzAlpha = true
+                    if f.SetAlpha then pcall(f.SetAlpha, f, 0) end
+                    applyingBlizzAlpha = false
+                    SetMouseDisabledSaved(f, true)
+                    SetMouseDisabledSaved(f.healthbar, true)
+                    SetMouseDisabledSaved(f.manabar, true)
                 else
-                    pcall(function() f:SetAlpha(1) end)
-                    if item.name == "PlayerFrame" then
-                        pcall(function() f:Show() end)
-                    elseif RegisterUnitWatch then
-                        pcall(RegisterUnitWatch, f)
-                    end
+                    applyingBlizzAlpha = true
+                    if f.SetAlpha then pcall(f.SetAlpha, f, 1) end
+                    applyingBlizzAlpha = false
+                    SetMouseDisabledSaved(f, false)
+                    SetMouseDisabledSaved(f.healthbar, false)
+                    SetMouseDisabledSaved(f.manabar, false)
                 end
             end
         end
-        blizzardHidden = hide
     end)
 end
 
@@ -653,6 +709,10 @@ function UF:Init()
             SchedulePortraitRefresh(nil)
             UF:UpdateFade()
             UpdateSanityVignette()
+        elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
+            if blizzardHidden then
+                SetBlizzardFramesHidden(true)
+            end
         end
     end)
 
@@ -674,10 +734,19 @@ function UF:Enable()
             "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "PLAYER_MOUNT_DISPLAY_CHANGED",
             "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_PET", "UNIT_HAPPINESS",
             "UNIT_TARGET", "RAID_TARGET_UPDATE", "PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD",
+            "EDIT_MODE_LAYOUTS_UPDATED",
         }
         for _, ev in ipairs(evs) do
             pcall(function() watcherFrame:RegisterEvent(ev) end)
         end
+    end
+    if not editModeCallbackRegistered and EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
+        editModeCallbackRegistered = true
+        pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Exit", function()
+            if blizzardHidden and ns:IsModuleEnabled("UnitFrames") then
+                SetBlizzardFramesHidden(true)
+            end
+        end, UF)
     end
 end
 

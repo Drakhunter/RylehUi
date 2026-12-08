@@ -6,8 +6,11 @@ ns.ChatMod = ChatMod
 local copyFrame = nil
 local copyEdit = nil
 local copyBtns = {}
-local hookedFrames = {}
-local origAddMessage = {}
+local hookedFrames = setmetatable({}, { __mode = "k" })
+local origAddMessage = setmetatable({}, { __mode = "k" })
+local chatBgFrames = setmetatable({}, { __mode = "k" })
+local chatEditBoxes = setmetatable({}, { __mode = "k" })
+local urlCallbackRegistered = false
 
 local URL_PATTERNS = {
     "(https?://[%w%.%-_~:/%?#%[%]@!%$&'%(%)%*%+,;=%%]+)",
@@ -137,7 +140,7 @@ local function SkinSingleChatFrame(cf)
         bgFrame:SetFrameLevel(math.max(0, (cf:GetFrameLevel() or 1) - 1))
         bgFrame:EnableMouse(false)
         ns.SkinFrame(bgFrame, { bgKey = "bg", borderKey = "borderMuted", borderStyle = "clean", ornaments = false, alpha = 0.85 })
-        cf._rlyehBg = bgFrame
+        chatBgFrames[cf] = bgFrame
 
         if cf.SetMouseWheel or cf.EnableMouseWheel then
             pcall(function()
@@ -164,12 +167,13 @@ local function SkinSingleChatFrame(cf)
         hookedFrames[cf] = true
     end
 
-    if cf._rlyehBg then
+    local bg = chatBgFrames[cf]
+    if bg then
         if cfg.skinChat and ns:IsModuleEnabled("Chat") then
-            cf._rlyehBg:Show()
-            ns.RestyleFrame(cf._rlyehBg)
+            bg:Show()
+            ns.RestyleFrame(bg)
         else
-            cf._rlyehBg:Hide()
+            bg:Hide()
         end
     end
 
@@ -182,29 +186,36 @@ local function SkinSingleChatFrame(cf)
     end
 
     local eb = cf.editBox or (name and _G[name .. "EditBox"])
-    if eb and cfg.skinChat then
-        ns.SkinFrame(eb, { bgKey = "card", borderKey = "border", borderStyle = "clean", ornaments = false, alpha = cfg.editBoxAlpha or 0.92 })
-        if eb.ClearAllPoints and eb.SetPoint then
-            eb:ClearAllPoints()
-            if cfg.editBoxTop then
-                eb:SetPoint("BOTTOMLEFT", cf, "TOPLEFT", -4, 10)
-                eb:SetPoint("BOTTOMRIGHT", cf, "TOPRIGHT", 4, 10)
-            else
-                eb:SetPoint("TOPLEFT", cf, "BOTTOMLEFT", -4, -10)
-                eb:SetPoint("TOPRIGHT", cf, "BOTTOMRIGHT", 4, -10)
+    if eb then
+        chatEditBoxes[eb] = true
+        if cfg.skinChat and ns:IsModuleEnabled("Chat") then
+            ns.SkinBlizzardFrame(eb, { bgKey = "card", borderKey = "border", borderStyle = "clean", ornaments = false, alpha = cfg.editBoxAlpha or 0.92 })
+            if eb.ClearAllPoints and eb.SetPoint then
+                eb:ClearAllPoints()
+                if cfg.editBoxTop then
+                    eb:SetPoint("BOTTOMLEFT", cf, "TOPLEFT", -4, 10)
+                    eb:SetPoint("BOTTOMRIGHT", cf, "TOPRIGHT", 4, 10)
+                else
+                    eb:SetPoint("TOPLEFT", cf, "BOTTOMLEFT", -4, -10)
+                    eb:SetPoint("TOPRIGHT", cf, "BOTTOMRIGHT", 4, -10)
+                end
             end
+        else
+            ns.SetBlizzardSkinVisible(eb, false)
         end
     end
 end
 
 function ChatMod:Init()
-    if hooksecurefunc and ItemRefTooltip and SetItemRef then
-        hooksecurefunc("SetItemRef", function(link)
+    if not urlCallbackRegistered and EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
+        urlCallbackRegistered = true
+        pcall(EventRegistry.RegisterCallback, EventRegistry, "SetItemRef", function(_, link)
+            if not ns:IsModuleEnabled("Chat") then return end
             if type(link) == "string" and link:sub(1, 9) == "rlyehurl:" then
                 local url = link:sub(10)
                 ChatMod:OpenCopy(url)
             end
-        end)
+        end, ChatMod)
     end
 end
 
@@ -213,8 +224,12 @@ end
 
 function ChatMod:Disable()
     for cf in pairs(hookedFrames) do
-        if cf._rlyehBg then cf._rlyehBg:Hide() end
+        local bg = chatBgFrames[cf]
+        if bg then bg:Hide() end
         if copyBtns[cf] then copyBtns[cf]:Hide() end
+    end
+    for eb in pairs(chatEditBoxes) do
+        ns.SetBlizzardSkinVisible(eb, false)
     end
 end
 

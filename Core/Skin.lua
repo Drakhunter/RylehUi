@@ -8,6 +8,9 @@ ns.UI = UI
 
 local WHITE8X8 = "Interface\\Buttons\\WHITE8X8"
 local skinnedFrames = setmetatable({}, { __mode = "k" })
+local skinOptsByFrame = setmetatable({}, { __mode = "k" })
+local cornersByFrame = setmetatable({}, { __mode = "k" })
+local blizzSkinOverlays = setmetatable({}, { __mode = "k" })
 
 function ns.Scale(px)
     local scale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
@@ -23,17 +26,26 @@ function ns.Scale(px)
     return val
 end
 
+local function IsOwnFrame(frame)
+    if not frame or (frame.IsForbidden and frame:IsForbidden()) then
+        return false
+    end
+    local fname = frame.GetName and frame:GetName()
+    return (not fname) or (type(fname) == "string" and fname:sub(1, 8) == "RlyehUI_")
+end
+
 local function EnsureBackdrop(frame)
-    if not frame.SetBackdrop and BackdropTemplateMixin and Mixin then
+    if frame and not frame.SetBackdrop and BackdropTemplateMixin and Mixin and IsOwnFrame(frame) then
         Mixin(frame, BackdropTemplateMixin)
     end
 end
 
 local function ApplyCornerOrnaments(frame, size, color, show)
-    if not frame._rlyehCorners then
+    local corners = cornersByFrame[frame]
+    if not corners then
         if not show then return end
         local texPath = ns.MediaPath("TentacleCorner.tga")
-        local corners = {}
+        corners = {}
         local specs = {
             { name = "TL", point = "TOPLEFT", x = -2, y = 2, coords = { 0, 1, 0, 1 } },
             { name = "TR", point = "TOPRIGHT", x = 2, y = 2, coords = { 1, 0, 0, 1 } },
@@ -48,10 +60,10 @@ local function ApplyCornerOrnaments(frame, size, color, show)
             t:SetSize(size, size)
             corners[#corners + 1] = t
         end
-        frame._rlyehCorners = corners
+        cornersByFrame[frame] = corners
     end
 
-    for _, t in ipairs(frame._rlyehCorners) do
+    for _, t in ipairs(corners) do
         if show then
             t:SetSize(size, size)
             t:SetVertexColor(color[1], color[2], color[3], color[4] or 0.9)
@@ -63,8 +75,8 @@ local function ApplyCornerOrnaments(frame, size, color, show)
 end
 
 function ns.RestyleFrame(frame)
-    if not frame or not frame._rlyehSkin then return end
-    local opts = frame._rlyehSkin
+    local opts = frame and skinOptsByFrame[frame]
+    if not opts then return end
     local th = ns.Theme:Get()
     local bgKey = opts.bgKey or "bg"
     local borderKey = opts.borderKey or "border"
@@ -107,16 +119,60 @@ function ns.RestyleFrame(frame)
 end
 
 function ns.SkinFrame(frame, opts)
-    if not frame then return frame end
-    frame._rlyehSkin = opts or {}
+    if not frame or (frame.IsForbidden and frame:IsForbidden()) then return frame end
+    skinOptsByFrame[frame] = opts or {}
     skinnedFrames[frame] = true
     ns.RestyleFrame(frame)
     return frame
 end
 
+function ns.SkinBlizzardFrame(blizzFrame, opts)
+    if not blizzFrame or (blizzFrame.IsForbidden and blizzFrame:IsForbidden()) then return nil end
+    local skinOpts = opts or {}
+    local overlay = blizzSkinOverlays[blizzFrame]
+    if not overlay then
+        overlay = CreateFrame("Frame", nil, blizzFrame, "BackdropTemplate")
+        if overlay.EnableMouse then
+            overlay:EnableMouse(false)
+        end
+        if overlay.ClearAllPoints then
+            overlay:ClearAllPoints()
+        end
+        if skinOpts.inset and overlay.SetPoint then
+            local inset = skinOpts.inset
+            overlay:SetPoint("TOPLEFT", blizzFrame, "TOPLEFT", inset, -inset)
+            overlay:SetPoint("BOTTOMRIGHT", blizzFrame, "BOTTOMRIGHT", -inset, inset)
+        elseif overlay.SetAllPoints then
+            overlay:SetAllPoints(blizzFrame)
+        end
+        blizzSkinOverlays[blizzFrame] = overlay
+    end
+    local lvl = (blizzFrame.GetFrameLevel and blizzFrame:GetFrameLevel()) or 1
+    if overlay.SetFrameLevel then
+        overlay:SetFrameLevel(math.max(0, lvl - 1))
+    end
+    ns.SkinFrame(overlay, skinOpts)
+    if overlay.Show then
+        overlay:Show()
+    end
+    return overlay
+end
+
+function ns.SetBlizzardSkinVisible(blizzFrame, visible)
+    if not blizzFrame or (blizzFrame.IsForbidden and blizzFrame:IsForbidden()) then return end
+    local overlay = blizzSkinOverlays[blizzFrame]
+    if not overlay then return end
+    if visible then
+        ns.RestyleFrame(overlay)
+        if overlay.Show then overlay:Show() end
+    else
+        if overlay.Hide then overlay:Hide() end
+    end
+end
+
 function Skin:RestyleAll()
     for frame in pairs(skinnedFrames) do
-        if frame and frame._rlyehSkin then
+        if frame and skinOptsByFrame[frame] then
             ns.SafeCall("Skin", "RestyleFrame", ns.RestyleFrame, frame)
         end
     end

@@ -26,14 +26,17 @@ local function IsOwnedElsewhere(featureId)
 end
 
 local function StyleTooltip(tt)
-    if not tt then return end
+    if not tt or (tt.IsForbidden and tt:IsForbidden()) or not IsAllowedTooltip(tt) then return end
     local cfg = ns.db and ns.db.tooltips
-    if not (cfg and cfg.skinTooltips and ns:IsModuleEnabled("Tooltips")) then return end
-    ns.SkinFrame(tt, { bgKey = "bg", borderKey = "border", borderStyle = "clean", ornaments = false })
+    if cfg and cfg.skinTooltips and ns:IsModuleEnabled("Tooltips") then
+        ns.SkinBlizzardFrame(tt, { bgKey = "bg", borderKey = "border", borderStyle = "clean", ornaments = false })
+    else
+        ns.SetBlizzardSkinVisible(tt, false)
+    end
 end
 
 local function OnUnitPostCall(tt, data)
-    if not ns:IsModuleEnabled("Tooltips") or not IsAllowedTooltip(tt) then return end
+    if not ns:IsModuleEnabled("Tooltips") or not tt or (tt.IsForbidden and tt:IsForbidden()) or not IsAllowedTooltip(tt) then return end
     local cfg = ns.db and ns.db.tooltips
     if not cfg then return end
 
@@ -84,7 +87,7 @@ local function OnUnitPostCall(tt, data)
 end
 
 local function OnItemPostCall(tt, data)
-    if not ns:IsModuleEnabled("Tooltips") or not IsAllowedTooltip(tt) then return end
+    if not ns:IsModuleEnabled("Tooltips") or not tt or (tt.IsForbidden and tt:IsForbidden()) or not IsAllowedTooltip(tt) then return end
     local cfg = ns.db and ns.db.tooltips
     if not cfg then return end
 
@@ -134,7 +137,7 @@ local function OnItemPostCall(tt, data)
 end
 
 local function OnSpellPostCall(tt, data)
-    if not ns:IsModuleEnabled("Tooltips") or not IsAllowedTooltip(tt) then return end
+    if not ns:IsModuleEnabled("Tooltips") or not tt or (tt.IsForbidden and tt:IsForbidden()) or not IsAllowedTooltip(tt) then return end
     local cfg = ns.db and ns.db.tooltips
     if not cfg then return end
 
@@ -180,7 +183,7 @@ function TT:Init()
 
     if not anchorHooked and hooksecurefunc and GameTooltip_SetDefaultAnchor then
         hooksecurefunc("GameTooltip_SetDefaultAnchor", function(tooltip, parent)
-            if not ns:IsModuleEnabled("Tooltips") or not tooltip or not anchorFrame then return end
+            if not ns:IsModuleEnabled("Tooltips") or not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) or not IsAllowedTooltip(tooltip) or not anchorFrame then return end
             local cfg = ns.db and ns.db.tooltips
             if not cfg then return end
             tooltip:ClearAllPoints()
@@ -198,6 +201,10 @@ function TT:Enable()
 end
 
 function TT:Disable()
+    for name in pairs(ALLOWED_TOOLTIPS) do
+        local tt = _G[name]
+        if tt then ns.SetBlizzardSkinVisible(tt, false) end
+    end
     if ns.SuiteHost and type(ns.SuiteHost.SyncClaims) == "function" then
         ns.SuiteHost:SyncClaims()
     end
