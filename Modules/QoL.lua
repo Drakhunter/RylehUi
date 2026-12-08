@@ -193,31 +193,34 @@ local PAPERDOLL_SLOTS = {
     "CharacterSecondaryHandSlot", "CharacterRangedSlot",
 }
 
+local paperDollLabels = setmetatable({}, { __mode = "k" })
+
 local function UpdatePaperDollOverlays()
     local cfg = ns.db and ns.db.qol
     local show = cfg and cfg.itemLevelOverlay and ns:IsModuleEnabled("QoL")
     for idx, slotName in ipairs(PAPERDOLL_SLOTS) do
         local btn = _G[slotName]
         if btn then
-            if not btn._rlyehILvl then
-                local fs = btn:CreateFontString(nil, "OVERLAY")
+            local fs = paperDollLabels[btn]
+            if not fs then
+                fs = btn:CreateFontString(nil, "OVERLAY")
                 ns.UI.SetFont(fs, 10, "OUTLINE")
                 fs:SetPoint("BOTTOMRIGHT", -2, 2)
-                btn._rlyehILvl = fs
+                paperDollLabels[btn] = fs
             end
             if show and GetInventoryItemLink and C_Item and C_Item.GetDetailedItemLevelInfo then
                 local slotId = btn:GetID() or idx
                 local link = GetInventoryItemLink("player", slotId)
                 local ilvl = link and ns.SafeNumber(C_Item.GetDetailedItemLevelInfo(link), nil)
                 if ilvl and ilvl > 0 then
-                    btn._rlyehILvl:SetText(tostring(ilvl))
-                    btn._rlyehILvl:SetTextColor(0.96, 0.78, 0.30)
-                    btn._rlyehILvl:Show()
+                    fs:SetText(tostring(ilvl))
+                    fs:SetTextColor(0.96, 0.78, 0.30)
+                    fs:Show()
                 else
-                    btn._rlyehILvl:Hide()
+                    fs:Hide()
                 end
             else
-                btn._rlyehILvl:Hide()
+                fs:Hide()
             end
         end
     end

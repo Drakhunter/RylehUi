@@ -917,7 +917,7 @@ local function EnsureGrimoireFrame()
     local f = CreateFrame("Frame", "RlyehUI_Grimoire", UIParent, "BackdropTemplate")
     f:SetSize(840, 540)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
-    f:SetFrameStrata("HIGH")
+    f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1016,6 +1016,7 @@ function CFG:Open(tabId)
     ns.RestyleFrame(frame)
     self:RenderTab()
     frame:Show()
+    if frame.Raise then frame:Raise() end
 end
 
 function CFG:ShowTab(tabId)

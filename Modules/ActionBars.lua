@@ -27,15 +27,19 @@ local LAYOUT_BAR_NAMES = {
     "MultiBarLeft",
 }
 
-local skinnedButtons = {}
-local origButtonState = {}
-local savedOrigLayout = {}
-local buttonHoverHooks = {}
-local barFadeHooks = {}
-local barLayoutHooks = {}
-local barButtonMap = {}
-local microBagsHooks = {}
-local suppressedHooks = {}
+local skinnedButtons = setmetatable({}, { __mode = "k" })
+local origButtonState = setmetatable({}, { __mode = "k" })
+local savedOrigLayout = setmetatable({}, { __mode = "k" })
+local buttonHoverHooks = setmetatable({}, { __mode = "k" })
+local barFadeHooks = setmetatable({}, { __mode = "k" })
+local barLayoutHooks = setmetatable({}, { __mode = "k" })
+local barButtonMap = setmetatable({}, { __mode = "k" })
+local microBagsHooks = setmetatable({}, { __mode = "k" })
+local suppressedHooks = setmetatable({}, { __mode = "k" })
+local buttonBindCmd = setmetatable({}, { __mode = "k" })
+local buttonOverlays = setmetatable({}, { __mode = "k" })
+local suppressKeyByFrame = setmetatable({}, { __mode = "k" })
+local suppressWasShown = setmetatable({}, { __mode = "k" })
 local stateFlags = { gryphons = false, blizzXP = false }
 local applyingLayout = false
 local eventsRegistered = false
@@ -67,7 +71,7 @@ end
 
 local function EnsureButtonHoverHook(btn, bindCmd)
     if not btn then return end
-    btn._rlyehBindCmd = bindCmd
+    buttonBindCmd[btn] = bindCmd
     if not buttonHoverHooks[btn] and btn.HookScript then
         buttonHoverHooks[btn] = true
         btn:HookScript("OnEnter", function(self)
@@ -86,8 +90,9 @@ end
 
 local function RestoreActionButton(btn)
     if not btn then return end
-    if btn._rlyehOverlay then
-        btn._rlyehOverlay:Hide()
+    local existingOverlay = buttonOverlays[btn]
+    if existingOverlay then
+        existingOverlay:Hide()
     end
     local bname = btn.GetName and btn:GetName()
     local st = origButtonState[btn]
@@ -158,7 +163,7 @@ local function SkinActionButton(btn, bindCmd)
         overlay:SetFrameLevel(math.max(1, (btn:GetFrameLevel() or 1) + 2))
         overlay:EnableMouse(false)
         ns.SkinFrame(overlay, { bgKey = "panel", borderKey = "borderMuted", borderStyle = "clean", ornaments = false, alpha = 0 })
-        btn._rlyehOverlay = overlay
+        buttonOverlays[btn] = overlay
 
         local icon = btn.icon or (bname and _G[bname .. "Icon"])
         if icon and icon.SetTexCoord then
@@ -195,9 +200,10 @@ local function SkinActionButton(btn, bindCmd)
 
         skinnedButtons[btn] = true
     else
-        if btn._rlyehOverlay then
-            btn._rlyehOverlay:Show()
-            ns.RestyleFrame(btn._rlyehOverlay)
+        local overlay = buttonOverlays[btn]
+        if overlay then
+            overlay:Show()
+            ns.RestyleFrame(overlay)
         end
     end
 
@@ -235,7 +241,10 @@ local function SuppressBlizzFrame(f, hide, keyFlag)
     if not suppressedHooks[f] and type(hooksecurefunc) == "function" then
         if type(f.Show) == "function" then
             hooksecurefunc(f, "Show", function(self)
-                if stateFlags[keyFlag] and self._rlyehSuppressKey == keyFlag then
+                if stateFlags[keyFlag] and suppressKeyByFrame[self] == keyFlag then
+                    if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then
+                        return
+                    end
                     if self.SetAlpha then self:SetAlpha(0) end
                     if not (InCombatLockdown and InCombatLockdown()) and self.Hide then
                         self:Hide()
@@ -245,7 +254,10 @@ local function SuppressBlizzFrame(f, hide, keyFlag)
         end
         if type(f.SetShown) == "function" then
             hooksecurefunc(f, "SetShown", function(self, shown)
-                if shown and stateFlags[keyFlag] and self._rlyehSuppressKey == keyFlag then
+                if shown and stateFlags[keyFlag] and suppressKeyByFrame[self] == keyFlag then
+                    if EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() then
+                        return
+                    end
                     if self.SetAlpha then self:SetAlpha(0) end
                     if not (InCombatLockdown and InCombatLockdown()) and self.Hide then
                         self:Hide()
@@ -257,19 +269,19 @@ local function SuppressBlizzFrame(f, hide, keyFlag)
     end
 
     if hide then
-        if f._rlyehSuppressKey ~= keyFlag then
-            f._rlyehWasShown = (f.IsShown and f:IsShown()) and true or false
+        if suppressKeyByFrame[f] ~= keyFlag then
+            suppressWasShown[f] = (f.IsShown and f:IsShown()) and true or false
         end
-        f._rlyehSuppressKey = keyFlag
+        suppressKeyByFrame[f] = keyFlag
         if f.SetAlpha then f:SetAlpha(0) end
         if not (InCombatLockdown and InCombatLockdown()) and f.Hide then
             f:Hide()
         end
     else
-        if f._rlyehSuppressKey == keyFlag then
-            local wasShown = f._rlyehWasShown
-            f._rlyehSuppressKey = nil
-            f._rlyehWasShown = nil
+        if suppressKeyByFrame[f] == keyFlag then
+            local wasShown = suppressWasShown[f]
+            suppressKeyByFrame[f] = nil
+            suppressWasShown[f] = nil
             if f.SetAlpha then f:SetAlpha(1) end
             if not (InCombatLockdown and InCombatLockdown()) and wasShown and f.Show then
                 f:Show()
@@ -529,11 +541,6 @@ local function RestoreOptimizedLayouts()
             for f in pairs(savedOrigLayout) do
                 savedOrigLayout[f] = nil
             end
-            if EditModeManagerFrame and type(EditModeManagerFrame.UpdateLayoutInfo) == "function" then
-                pcall(EditModeManagerFrame.UpdateLayoutInfo, EditModeManagerFrame)
-            elseif type(UIParent_ManageFramePositions) == "function" then
-                pcall(UIParent_ManageFramePositions)
-            end
         end)
         applyingLayout = false
     end)
@@ -755,7 +762,8 @@ local function EnsureKeybindFrames()
     keybindOverlay.infoFS = infoFS
 
     local function ApplyBindKey(key)
-        if not hoveredButton or not hoveredButton._rlyehBindCmd then return end
+        local cmd = hoveredButton and buttonBindCmd[hoveredButton]
+        if not cmd then return end
         if InCombatLockdown and InCombatLockdown() then return end
         if key == "ESCAPE" then
             AB:ToggleKeybindMode(false)
@@ -764,7 +772,6 @@ local function EnsureKeybindFrames()
         if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" then
             return
         end
-        local cmd = hoveredButton._rlyehBindCmd
         if key == "RightButton" or key == "DELETE" or key == "BACKSPACE" then
             if GetBindingKey and SetBinding then
                 local existing = GetBindingKey(cmd)
@@ -809,13 +816,14 @@ local function EnsureKeybindFrames()
 end
 
 function AB:BindAttach(btn)
-    if not keybindActive or not btn or not btn._rlyehBindCmd then return end
+    local cmd = btn and buttonBindCmd[btn]
+    if not keybindActive or not cmd then return end
     EnsureKeybindFrames()
     hoveredButton = btn
     keybindOverlay:ClearAllPoints()
     keybindOverlay:SetAllPoints(btn)
-    local cur = (GetBindingKey and GetBindingKey(btn._rlyehBindCmd)) or "Unbound"
-    keybindOverlay.infoFS:SetText(btn._rlyehBindCmd .. " [" .. tostring(cur) .. "]")
+    local cur = (GetBindingKey and GetBindingKey(cmd)) or "Unbound"
+    keybindOverlay.infoFS:SetText(cmd .. " [" .. tostring(cur) .. "]")
     keybindOverlay:Show()
 end
 
@@ -881,15 +889,19 @@ function AB:Init()
     end)
 end
 
-function AB:Enable()
-    if not editModeHooked and EditModeManagerFrame and EditModeManagerFrame.HookScript then
+local function EnsureEditModeExitCallback()
+    if not editModeHooked and EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
         editModeHooked = true
-        pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function()
+        pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Exit", function()
             if ns:IsModuleEnabled("ActionBars") then
                 SchedulePostApply(false)
             end
-        end)
+        end, AB)
     end
+end
+
+function AB:Enable()
+    EnsureEditModeExitCallback()
     if eventsRegistered then return end
     eventsRegistered = true
 
@@ -939,14 +951,7 @@ end
 function AB:Apply()
     local cfg = ns.db and ns.db.actionBars
     if not cfg then return end
-    if not editModeHooked and EditModeManagerFrame and EditModeManagerFrame.HookScript then
-        editModeHooked = true
-        pcall(EditModeManagerFrame.HookScript, EditModeManagerFrame, "OnHide", function()
-            if ns:IsModuleEnabled("ActionBars") then
-                SchedulePostApply(false)
-            end
-        end)
-    end
+    EnsureEditModeExitCallback()
     for _, spec in ipairs(BAR_PREFIXES) do
         local bar = _G[spec.barName] or (spec.fallbackBarName and _G[spec.fallbackBarName])
         if bar then

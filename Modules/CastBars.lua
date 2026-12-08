@@ -13,6 +13,8 @@ local CAST_UNITS = {
 
 local bars = {}
 local watcher = nil
+local blizzBarHooked = setmetatable({}, { __mode = "k" })
+local blizzBarSuppressed = setmetatable({}, { __mode = "k" })
 
 local function ClearBarTimer(b)
     if not b or not b.bar then return end
@@ -51,13 +53,17 @@ local function HideCastBarClean(b)
     b:Hide()
 end
 
+local function IsEditModeActive()
+    return EditModeManagerFrame and EditModeManagerFrame.IsShown and EditModeManagerFrame:IsShown() and true or false
+end
+
 local function SetBlizzBarSuppressed(bf, key, suppress)
     if not bf then return end
-    if not bf._rlyehShowHooked and type(hooksecurefunc) == "function" then
-        bf._rlyehShowHooked = true
+    if not blizzBarHooked[bf] and type(hooksecurefunc) == "function" then
+        blizzBarHooked[bf] = true
         if type(bf.Show) == "function" then
             hooksecurefunc(bf, "Show", function(self)
-                if self._rlyehSuppressed and ns:IsModuleEnabled("CastBars") then
+                if blizzBarSuppressed[self] and ns:IsModuleEnabled("CastBars") and not IsEditModeActive() then
                     pcall(self.SetAlpha, self, 0)
                     if not (InCombatLockdown and InCombatLockdown()) then
                         pcall(self.Hide, self)
@@ -67,7 +73,7 @@ local function SetBlizzBarSuppressed(bf, key, suppress)
         end
         if type(bf.SetShown) == "function" then
             hooksecurefunc(bf, "SetShown", function(self, shown)
-                if shown and self._rlyehSuppressed and ns:IsModuleEnabled("CastBars") then
+                if shown and blizzBarSuppressed[self] and ns:IsModuleEnabled("CastBars") and not IsEditModeActive() then
                     pcall(self.SetAlpha, self, 0)
                     if not (InCombatLockdown and InCombatLockdown()) then
                         pcall(self.Hide, self)
@@ -76,11 +82,11 @@ local function SetBlizzBarSuppressed(bf, key, suppress)
             end)
         end
     end
-    bf._rlyehSuppressed = suppress and true or false
+    blizzBarSuppressed[bf] = suppress and true or false
     if suppress then
         pcall(bf.SetAlpha, bf, 0)
         ns.DeferCombat("CB_BlizzHide_" .. key, function()
-            if bf._rlyehSuppressed then
+            if blizzBarSuppressed[bf] and not IsEditModeActive() then
                 pcall(bf.Hide, bf)
             end
         end)

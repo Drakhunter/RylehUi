@@ -5,11 +5,35 @@ ns.BlizzardSkin = BS
 
 local menuBtn = nil
 local settingsRegistered = false
+local gameMenuHooked = false
 
-local function SkinPopup(i)
+local function SkinPopup(i, enabled)
     local p = _G["StaticPopup" .. i]
     if p then
-        ns.SkinFrame(p, { bgKey = "bg", borderKey = "border", cornerSize = 18 })
+        if enabled then
+            ns.SkinBlizzardFrame(p, { bgKey = "bg", borderKey = "border", cornerSize = 18 })
+        else
+            ns.SetBlizzardSkinVisible(p, false)
+        end
+    end
+end
+
+local function ShouldShowMenuButton()
+    local cfg = ns.db and ns.db.blizzardSkin
+    return ns:IsModuleEnabled("BlizzardSkin")
+        and cfg ~= nil
+        and cfg.skinGameMenu
+        and cfg.addMenuButton
+        and GameMenuFrame ~= nil
+        and (GameMenuFrame.IsShown and GameMenuFrame:IsShown() or false)
+end
+
+local function RefreshMenuButtonVisibility()
+    if not menuBtn then return end
+    if ShouldShowMenuButton() then
+        menuBtn:Show()
+    else
+        menuBtn:Hide()
     end
 end
 
@@ -70,36 +94,58 @@ end
 
 function BS:Disable()
     if menuBtn then menuBtn:Hide() end
+    if GameMenuFrame then ns.SetBlizzardSkinVisible(GameMenuFrame, false) end
+    for i = 1, 4 do SkinPopup(i, false) end
+    if ReadyCheckFrame then ns.SetBlizzardSkinVisible(ReadyCheckFrame, false) end
 end
 
 function BS:Apply()
     local cfg = ns.db and ns.db.blizzardSkin
     if not cfg then return end
 
-    if GameMenuFrame and cfg.skinGameMenu then
-        ns.SkinFrame(GameMenuFrame, { bgKey = "bg", borderKey = "border", cornerSize = 20 })
-        if cfg.addMenuButton then
-            ns.DeferCombat("BS_GameMenuBtn", function()
-                if not menuBtn then
-                    menuBtn = ns.UI.CreateButton(GameMenuFrame, "R'lyeh UI", 144, 24, function()
-                        if HideUIPanel then pcall(HideUIPanel, GameMenuFrame) else GameMenuFrame:Hide() end
-                        if ns.ConfigUI then ns.ConfigUI:Open() end
-                    end)
-                    menuBtn:SetPoint("TOP", GameMenuFrame, "BOTTOM", 0, -6)
-                end
-                menuBtn:Show()
-            end)
-        elseif menuBtn then
-            menuBtn:Hide()
+    if GameMenuFrame then
+        if cfg.skinGameMenu then
+            ns.SkinBlizzardFrame(GameMenuFrame, { bgKey = "bg", borderKey = "border", cornerSize = 20 })
+            if cfg.addMenuButton then
+                ns.DeferCombat("BS_GameMenuBtn", function()
+                    if not menuBtn then
+                        menuBtn = ns.UI.CreateButton(UIParent, "R'lyeh UI", 144, 24, function()
+                            if ns.ConfigUI then ns.ConfigUI:Open() end
+                            if _G.RlyehUI_Grimoire and _G.RlyehUI_Grimoire.Raise then
+                                pcall(_G.RlyehUI_Grimoire.Raise, _G.RlyehUI_Grimoire)
+                            end
+                        end)
+                        menuBtn:SetFrameStrata("DIALOG")
+                        menuBtn:SetFrameLevel(100)
+                        menuBtn:SetPoint("TOP", GameMenuFrame, "BOTTOM", 0, -6)
+                        menuBtn:Hide()
+                    end
+                    if not gameMenuHooked and GameMenuFrame.HookScript then
+                        gameMenuHooked = true
+                        pcall(GameMenuFrame.HookScript, GameMenuFrame, "OnShow", RefreshMenuButtonVisibility)
+                        pcall(GameMenuFrame.HookScript, GameMenuFrame, "OnHide", RefreshMenuButtonVisibility)
+                    end
+                    RefreshMenuButtonVisibility()
+                end)
+            elseif menuBtn then
+                menuBtn:Hide()
+            end
+        else
+            ns.SetBlizzardSkinVisible(GameMenuFrame, false)
+            if menuBtn then menuBtn:Hide() end
         end
     end
 
-    if cfg.skinPopups then
-        for i = 1, 4 do SkinPopup(i) end
+    for i = 1, 4 do
+        SkinPopup(i, cfg.skinPopups and true or false)
     end
 
-    if ReadyCheckFrame and cfg.skinReadyCheck then
-        ns.SkinFrame(ReadyCheckFrame, { bgKey = "bg", borderKey = "border", cornerSize = 18 })
+    if ReadyCheckFrame then
+        if cfg.skinReadyCheck then
+            ns.SkinBlizzardFrame(ReadyCheckFrame, { bgKey = "bg", borderKey = "border", cornerSize = 18 })
+        else
+            ns.SetBlizzardSkinVisible(ReadyCheckFrame, false)
+        end
     end
 end
 

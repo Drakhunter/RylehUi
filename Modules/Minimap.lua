@@ -26,6 +26,8 @@ local savedOrigGetMinimapShape = nil
 
 local hookedChrome = setmetatable({}, { __mode = "k" })
 local suppressedFrames = setmetatable({}, { __mode = "k" })
+local chromeHideFlag = setmetatable({}, { __mode = "k" })
+local chromeOrigShown = setmetatable({}, { __mode = "k" })
 local origMinimapState = nil
 local blizzOrigFrames = setmetatable({}, { __mode = "k" })
 
@@ -237,7 +239,7 @@ local function SuppressChromeFrame(f, hide)
     if not f then return end
     if not hookedChrome[f] and type(hooksecurefunc) == "function" and type(f.Show) == "function" then
         hooksecurefunc(f, "Show", function(self)
-            if chromeHidden and self._rlyehHideChrome then
+            if chromeHidden and chromeHideFlag[self] then
                 if self.SetAlpha then self:SetAlpha(0) end
                 if self.Hide and not (InCombatLockdown and InCombatLockdown()) then
                     self:Hide()
@@ -248,25 +250,25 @@ local function SuppressChromeFrame(f, hide)
     end
 
     if hide then
-        if f._rlyehOrigShown == nil and f.IsShown then
-            f._rlyehOrigShown = ns.SafeBool(f:IsShown(), false)
+        if chromeOrigShown[f] == nil and f.IsShown then
+            chromeOrigShown[f] = ns.SafeBool(f:IsShown(), false)
         end
-        f._rlyehHideChrome = true
+        chromeHideFlag[f] = true
         suppressedFrames[f] = true
         if f.SetAlpha then f:SetAlpha(0) end
         if f.Hide and not (InCombatLockdown and InCombatLockdown()) then
             f:Hide()
         end
     else
-        local wasHiddenByUs = f._rlyehHideChrome
-        f._rlyehHideChrome = false
+        local wasHiddenByUs = chromeHideFlag[f]
+        chromeHideFlag[f] = nil
         suppressedFrames[f] = nil
         if wasHiddenByUs then
             if f.SetAlpha then f:SetAlpha(1) end
-            if f._rlyehOrigShown and f.Show and not (InCombatLockdown and InCombatLockdown()) then
+            if chromeOrigShown[f] and f.Show and not (InCombatLockdown and InCombatLockdown()) then
                 f:Show()
             end
-            f._rlyehOrigShown = nil
+            chromeOrigShown[f] = nil
         end
     end
 end
@@ -426,21 +428,45 @@ local function ApplyBlizzardChromeAndDocking()
 
     local mailBtn = GetMailFrame()
     if mailBtn then
-        SaveBlizzFrameOrig(mailBtn)
-        if cfg.showMailIcon ~= false then
-            SuppressChromeFrame(mailBtn, false)
-            if mailBtn:GetParent() ~= container.mapSlot then
-                mailBtn:SetParent(container.mapSlot)
+        local indicatorFrame = MinimapCluster and MinimapCluster.IndicatorFrame
+        local mailInIndicator = indicatorFrame and (
+            (indicatorFrame.MailFrame and mailBtn == indicatorFrame.MailFrame)
+            or (mailBtn.GetParent and mailBtn:GetParent() == indicatorFrame)
+        )
+        if mailInIndicator then
+            SaveBlizzFrameOrig(indicatorFrame)
+            if indicatorFrame:GetParent() ~= container.mapSlot then
+                indicatorFrame:SetParent(container.mapSlot)
             end
-            mailBtn:ClearAllPoints()
-            mailBtn:SetPoint("BOTTOMLEFT", container.mapSlot, "BOTTOMLEFT", 4, 18)
-            if mailBtn.SetFrameLevel then mailBtn:SetFrameLevel(dockLevel) end
-            if mailBtn.SetAlpha then mailBtn:SetAlpha(1) end
-            if HasNewMail and ns.SafeBool(HasNewMail(), false) and mailBtn.Show then
-                mailBtn:Show()
+            indicatorFrame:ClearAllPoints()
+            indicatorFrame:SetPoint("BOTTOMLEFT", container.mapSlot, "BOTTOMLEFT", 4, 18)
+            if indicatorFrame.SetFrameLevel then indicatorFrame:SetFrameLevel(dockLevel) end
+            if cfg.showMailIcon ~= false then
+                SuppressChromeFrame(mailBtn, false)
+                if mailBtn.SetAlpha then mailBtn:SetAlpha(1) end
+                if HasNewMail and ns.SafeBool(HasNewMail(), false) and mailBtn.Show then
+                    mailBtn:Show()
+                end
+            else
+                SuppressChromeFrame(mailBtn, true)
             end
         else
-            SuppressChromeFrame(mailBtn, true)
+            SaveBlizzFrameOrig(mailBtn)
+            if cfg.showMailIcon ~= false then
+                SuppressChromeFrame(mailBtn, false)
+                if mailBtn:GetParent() ~= container.mapSlot then
+                    mailBtn:SetParent(container.mapSlot)
+                end
+                mailBtn:ClearAllPoints()
+                mailBtn:SetPoint("BOTTOMLEFT", container.mapSlot, "BOTTOMLEFT", 4, 18)
+                if mailBtn.SetFrameLevel then mailBtn:SetFrameLevel(dockLevel) end
+                if mailBtn.SetAlpha then mailBtn:SetAlpha(1) end
+                if HasNewMail and ns.SafeBool(HasNewMail(), false) and mailBtn.Show then
+                    mailBtn:Show()
+                end
+            else
+                SuppressChromeFrame(mailBtn, true)
+            end
         end
     end
 
@@ -1012,6 +1038,10 @@ function MM:Init()
     local mapSlot = CreateFrame("Frame", nil, container)
     mapSlot:SetPoint("TOPLEFT", headerBar, "BOTTOMLEFT", 2, -2)
     mapSlot:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -4, 4)
+    function mapSlot:Layout() end
+    function mapSlot:MarkDirty() end
+    function container:Layout() end
+    function container:MarkDirty() end
     container.mapSlot = mapSlot
 
     overlayFrame = CreateFrame("Frame", nil, mapSlot)
