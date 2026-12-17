@@ -33,6 +33,7 @@ ns.Env = {
     hasCurveScale100 = type(CurveConstants) == "table" and CurveConstants.ScaleTo100 ~= nil,
     hasAbbreviateNumbers = type(AbbreviateNumbers) == "function",
     hasSettingsAPI = type(Settings) == "table" and type(Settings.RegisterCanvasLayoutCategory) == "function",
+    hasAuraContainer = type(C_AuraContainerUtil) == "table" or type(AuraContainerSortMethod) == "table",
 }
 
 function ns.MediaPath(file)
@@ -479,8 +480,8 @@ function ns:RunProbe()
         ns.SafeString(e.projectId, "?"),
         e.isForever and "WoW Forever / Camelot" or "Mainline/Other"
     ))
-    ns:Print(string.format("APIs: Secrets=%s C_Spell=%s C_Item=%s C_Container=%s TooltipProc=%s GameRules=%s Settings=%s",
-        tostring(e.hasSecrets), tostring(e.hasC_Spell), tostring(e.hasC_Item),
+    ns:Print(string.format("APIs: Secrets=%s AuraContainer=%s C_Spell=%s C_Item=%s C_Container=%s TooltipProc=%s GameRules=%s Settings=%s",
+        tostring(e.hasSecrets), tostring(e.hasAuraContainer), tostring(e.hasC_Spell), tostring(e.hasC_Item),
         tostring(e.hasC_Container), tostring(e.hasTooltipProcessor),
         tostring(e.hasGameRules), tostring(e.hasSettingsAPI)
     ))

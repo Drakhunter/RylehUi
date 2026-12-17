@@ -411,6 +411,14 @@ local function BuildUnitFramesTab()
                 function() return uf.sanityVignette end, function(v) uf.sanityVignette = v; ns:RefreshAll() end, duf.sanityVignette),
             ns.UI.CreateSlider(sec, "Sanity Vignette Intensity", "Max opacity of screen-edge vignette", 0.10, 0.85, 0.05, "%.2f",
                 function() return uf.sanityVignetteAlpha end, function(v) uf.sanityVignetteAlpha = v; ns:RefreshAll() end, duf.sanityVignetteAlpha),
+            ns.UI.CreateCheckbox(sec, "Show Unit Frame Auras", "Display debuffs & buffs on R'lyeh unit frames (secret-safe in combat)",
+                function() return uf.showAuras ~= false end, function(v) uf.showAuras = v; ns:RefreshAll() end, duf.showAuras),
+            ns.UI.CreateCheckbox(sec, "Color Debuffs by Dispel Type", "Tint debuff borders by Magic, Curse, Disease & Poison",
+                function() return uf.colorDebuffsByType ~= false end, function(v) uf.colorDebuffsByType = v; ns:RefreshAll() end, duf.colorDebuffsByType),
+            ns.UI.CreateCheckbox(sec, "Show Aura Duration Bar", "Display remaining duration bar along bottom of aura icons",
+                function() return uf.showAuraTimerBar ~= false end, function(v) uf.showAuraTimerBar = v; ns:RefreshAll() end, duf.showAuraTimerBar),
+            ns.UI.CreateCheckbox(sec, "Only Show My Debuffs", "Filter non-player unit debuffs to your own casts (HARMFUL|PLAYER)",
+                function() return uf.onlyPlayerDebuffs and true or false end, function(v) uf.onlyPlayerDebuffs = v; ns:RefreshAll() end, duf.onlyPlayerDebuffs),
             ns.UI.CreateDropdown(sec, "Frame Visibility / Fade Mode", "When unit frames fade out",
                 { { value = "always", label = "Always Full Opacity" }, { value = "combat", label = "Fade Out of Combat" },
                   { value = "target", label = "Fade Without Target" }, { value = "mouseover", label = "Fade Until Mouseover" } },
@@ -445,6 +453,12 @@ local function BuildUnitFramesTab()
                     function() return uc.powerHeight end, function(v) uc.powerHeight = v; ns:RefreshAll() end, duc.powerHeight),
                 ns.UI.CreateCheckbox(sec, "Show Name & Level", "Display unit name and level badge",
                     function() return uc.showName end, function(v) uc.showName = v; uc.showLevel = v; ns:RefreshAll() end, duc.showName),
+                ns.UI.CreateCheckbox(sec, "Show Debuffs", "Display debuff icons above this unit frame",
+                    function() return uc.showDebuffs ~= false end, function(v) uc.showDebuffs = v; ns:RefreshAll() end, duc.showDebuffs),
+                ns.UI.CreateCheckbox(sec, "Show Buffs", "Display buff icons below this unit frame",
+                    function() return uc.showBuffs and true or false end, function(v) uc.showBuffs = v; ns:RefreshAll() end, duc.showBuffs),
+                ns.UI.CreateSlider(sec, "Aura Icon Size", "Size of debuff & buff icons in pixels", 14, 32, 2, "%d px",
+                    function() return uc.auraSize or duc.auraSize or 22 end, function(v) uc.auraSize = v; ns:RefreshAll() end, duc.auraSize),
             }, y)
         end)
     end
